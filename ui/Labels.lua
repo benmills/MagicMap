@@ -57,8 +57,8 @@ local zone, sub = ZONE, SUB -- the names' colours (their alphas, the settings' "
 local levelColor = { ZONE[1], ZONE[2], ZONE[3], ZONE[4] * LEVEL_ALPHA } -- a zone's level line while your level isn't known: its name's, quieter
 local levelColors = {} -- a difficulty's colour (Model.ZoneColor's table) -> ours for a level line, at the opacity now
 local rgb = COLORS[1][2] -- the zone names' colour as set (r, g, b)
--- A zone's name in a state of its own (yours; the one pointed at: ui/ZoneInfo.lua): the colours and outlines its
--- settings offer ("same": the other names' outline), and your zone's look by default: gold, the names' size and outline.
+-- A zone's name in a state of its own: the outlines its settings offer ("same": the other names'), yours and
+-- the pointed-at one's (ui/ZoneInfo.lua); your zone's colours, and its look by default: gold, the names' size and outline.
 local STATE_COLORS = { { "Bright", { 1, 1, 0.9 } }, { "White", { 1, 1, 1 } }, { "Gold", { 1, 0.82, 0 } }, { "Sky", { 0.6, 0.82, 1 } } }
 local STATE_OUTLINES = { { "As the other names", "same" }, { "None", "none" }, { "Thin", "thin" }, { "Thick", "thick" } }
 local HERE_COLOR = "Gold"
@@ -317,7 +317,7 @@ end, (function() -- (a city map shown or gone, the map grown or shrunk, the size
 		return n
 	end
 end)(), "move")
-UI.Labels.STATE_COLORS, UI.Labels.STATE_OUTLINES, UI.Labels.FLAGS = STATE_COLORS, STATE_OUTLINES, FLAGS -- (the pointed-at name's settings: ui/ZoneInfo.lua)
+UI.Labels.STATE_OUTLINES, UI.Labels.FLAGS = STATE_OUTLINES, FLAGS -- (the pointed-at name's settings: ui/ZoneInfo.lua)
 
 local function SetScale(k)
 	if scale == k then return end

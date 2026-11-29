@@ -176,16 +176,8 @@ def test_zone_hover():
     L, sim, ns, G = client([GOLD])
     UI, S, view = ns.UI, sim.state, ns.UI.Window.view
     L.execute("""local Sim, ns = ...
-        -- The zone names lit.
-        function Lit()
-            local lit = {}
-            local names = ns.UI.Labels.front and ns.UI.Labels.front.pools.label
-            if not names then return "" end -- (no names at the minimap's size)
-            for i = 1, names.n do
-                if names[i].color[4] == 1 then lit[#lit + 1] = names[i].text end
-            end
-            return table.concat(lit, ",")
-        end""", sim, ns)
+        -- The zone name glowing (the pointed-at zone's: ui/ZoneInfo.lua's own account), "" for none.
+        function Lit() return (ns.UI.ZoneInfo.Lit()) or "" end""", sim, ns)
     sim.FireScript(view, "OnEnter", False)
     G.Over(32.6, 49.9)  # Elwynn, your map at the minimap's size: no zone to click
     sim.Run(0.3)
@@ -196,13 +188,43 @@ def test_zone_hover():
     G.Over(32.6, 49.9)
     sim.Run(0.3)
     assert G.Lit() == "Elwynn Forest"
+    # Its name glows, golden, come and at rest 0.3 s on; the name itself stays as it's dressed (your zone's Gold:
+    # you're in it), the hover no colour of its own. The glow: 32 copies of the name behind it, in its colour.
     label = next(fs for fs in UI.Labels.front.pools.label.values() if getattr(fs, "text", None) == "Elwynn Forest")
-    assert list(label.color.values()) == [1, 1, 0.9, 1]  # (its colour, as ui/Labels.lua keeps it)
-    G.Over(35.9, 51.3)  # Deadwind Pass: Elwynn back as it was dressed, in your zone's look (you're in it: Gold)
+    _, lit, spread, rgb = UI.ZoneInfo.Lit()
+    assert (lit, spread) == (1, 1) and [round(v, 2) for v in rgb.values()] == [1, 0.78, 0.1]
+    assert list(label.color.values()) == [1, 0.82, 0, 0.95]
+    glow = next(g for g in UI.Labels.front.glows.values() if g.name is not None)
+    copies = [glow[i] for i in range(1, 33)]
+    assert all(S[c].shown and S[c].text == "Elwynn Forest" and S[c].font[3] == "" for c in copies)
+
+    def glowing(text):  # (the zone under the pointer is looked for each frame on the big map: the next frame's)
+        sim.Step()
+        assert G.Lit() == text, G.Lit()
+    # It comes and goes with a snap: left, most of its light is gone in 4 frames and it's hidden within 0.3 s; come
+    # to, most of its light is there in 4 frames, never dimming, its rings springing a little past their place and
+    # back to rest.
+    G.Over(35.9, 51.3)  # Deadwind Pass: its name glows, Elwynn's glow goes; Elwynn's name as it was throughout
+    glowing("Deadwind Pass")
+    going = next(g for g in UI.Labels.front.glows.values() if g.to == 0 and g.name is not None)
+    for _ in range(4):
+        sim.Step()
+    assert going.a < 0.5
     sim.Run(0.3)
+    assert going.name is None and not any(S[c].shown for c in copies)
     assert G.Lit() == "Deadwind Pass" and list(label.color.values()) == [1, 0.82, 0, 0.95]
-    # With the level lines on, the name alone is lit (its level line keeps its difficulty's colour), and every name
-    # is back as it was once the pointer has left it.
+    G.Over(32.6, 49.9)
+    glowing("Elwynn Forest")
+    trace = []
+    for _ in range(30):
+        sim.Step()
+        trace.append(UI.ZoneInfo.Lit()[1:3])
+    lights, spreads = [a for a, _ in trace], [k for _, k in trace]
+    assert lights[3] > 0.7 and lights == sorted(lights) and lights[-1] == 1, lights
+    assert 1.02 < max(spreads) < 1.2 and spreads[0] < 1 and spreads[-1] == 1, spreads
+    G.Over(35.9, 51.3)
+    sim.Run(0.3)
+    # With the level lines on, the name alone glows (its level line is left alone).
     UI.Feel.Set("labels.levels", True)
     sim.Run(1)
     G.Over(32.6, 49.9)
@@ -213,17 +235,16 @@ def test_zone_hover():
     assert G.Lit() == "Deadwind Pass"
     UI.Feel.Set("labels.levels", False)
     sim.Run(1)
-    # Light up on hover, a setting: off, no name is lit; on, in its colour (another setting).
+    # Glow on hover, a setting: off, no name glows; on, in the glow's colour (another setting).
     UI.Feel.Set("labels.hover", False)
     G.Over(32.6, 49.9)
     sim.Run(0.3)
     assert G.Lit() == ""
     UI.Feel.Set("labels.hover", True)
-    UI.Feel.Set("labels.hoverColor", "Gold")
+    UI.Feel.Set("labels.glowColor", "Sky")
     sim.Run(0.3)
-    label = next(fs for fs in UI.Labels.front.pools.label.values() if getattr(fs, "text", None) == "Elwynn Forest")
-    assert G.Lit() == "Elwynn Forest" and [round(v, 2) for v in label.color.values()] == [1, 0.82, 0, 1]
-    UI.Feel.Set("labels.hoverColor", "Bright")
+    assert G.Lit() == "Elwynn Forest" and [round(v, 2) for v in UI.ZoneInfo.Lit()[3].values()] == [0.6, 0.82, 1]
+    UI.Feel.Set("labels.glowColor", "Gold")
 
     # The pointed-at look's size and outline, settings too: the name bigger and thick while pointed at, and back as
     # it was dressed once left.

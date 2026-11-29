@@ -1,6 +1,6 @@
 -- Zones on the map, and what's at a spot:
 --   Hover: while more than one zone (its heart, weight 30 or more) is in view, the zone under the cursor
---     (big, or off your map: as the title names it) lights up, its name brighter; a click there flies to it
+--     (big, or off your map: as the title names it) has its name glow, golden; a click there flies to it
 --     (fit 0.92), following off. A click's turn (ui/Window.lua): a pin, then a quest's area while zone
 --     clicks aren't on offer, then the zone.
 --   Ctrl-click: a waypoint there; Ctrl-right-click: none; Shift-click: its /way line in the chat box
@@ -20,13 +20,33 @@ local Command = ns.Game.Command
 
 local EVERY = 0.05 -- s: the hover's look, as the title's
 local MIN_WEIGHT = 30 -- a zone's land chunks to count as in view
--- A pointed-at zone's name (Settings > Map > Names > Zone names > Light up on hover): its colour, one table, so a
--- name whose colour is still this one is still lit (ui/Labels.lua keeps each name's: fs.color); its size against
--- the size it has, and its outline's font flags (nil: the one it has). The colours and outlines on offer are the
--- names' states' (ui/Labels.lua, as your zone's).
-local HOVER_COLORS, HOVER_OUTLINES, FLAGS = UI.Labels.STATE_COLORS, UI.Labels.STATE_OUTLINES, UI.Labels.FLAGS
-local LABEL_HOVER = { 1, 1, 0.9, 1 }
+-- A pointed-at zone's name glows (Settings > Map > Names > Zone names > Glow on hover): the glow's colour and
+-- strength as set; the name itself stays as it's dressed (its colour says other things: your zone's, ui/Labels.lua)
+-- but for its size, against the size it has, and its outline's font flags (nil: the one it has), where the settings
+-- change them (the outlines on offer are the names' states': ui/Labels.lua, as your zone's). The glow's colours: a
+-- gold deeper than the client's yellow by default, which reads as gold over grass, snow and lava alike and leaves
+-- a pale name its letters.
+local GLOW_COLORS = { { "Gold", { 1, 0.776, 0.1 } }, { "Amber", { 1, 0.63, 0.1 } }, { "White", { 1, 1, 1 } }, { "Sky", { 0.6, 0.82, 1 } } }
+local HOVER_OUTLINES, FLAGS = UI.Labels.STATE_OUTLINES, UI.Labels.FLAGS
 local hoverOn, hoverK, hoverFlags = true, 1, nil
+local glowRGB, glowK = GLOW_COLORS[1][2], 1
+-- The glow: copies of the name in the glow's colour behind it, in rings round it, so the light follows its letters
+-- (the client has no glow for text, and a font's outline is always black). A ring: its radius in px round a REF pt
+-- name (it grows with a bigger name's size; a smaller name keeps REF's, or its glow would hide under its outline)
+-- and each copy's alpha, the rings fainter outward so the light is soft at its edge; SPOKES copies a ring, every
+-- other ring turned half a step, so it's even all round. A name with no outline has BARE of the light: nothing
+-- stands between its letters and the glow, and at full strength the glow washes them out.
+local RINGS = { { 1.5, 0.4 }, { 2.9, 0.24 }, { 4.4, 0.13 }, { 6, 0.07 } }
+local SPOKES, REF, BARE = 8, 16, 0.6
+-- Its coming and going, worked each frame it moves and not once it's come: its light eases to full (IN_S: the time
+-- to 63% of the way, nearly all of it in three) and out (OUT_S), quick at first, then settling; its rings spring out
+-- from SPREAD_FROM of their radius, a little past it and back (STIFF, DAMP: a spring a touch underdamped, the small
+-- overshoot that makes it land), and drift on out to SPREAD_OUT as it goes. A long frame steps MAX_DT at most (the
+-- spring stays stable); a going glow dimmer than GONE is hidden.
+local IN_S, OUT_S = 0.04, 0.06
+local SPREAD_FROM, SPREAD_OUT = 0.45, 1.3
+local STIFF, DAMP = 900, 26
+local MAX_DT, GONE = 1 / 30, 0.02 -- /: never 0 (a constant)
 local TILE_YARDS = Atlas.TILE_YARDS
 local MAX_QUESTS, MAX_NEARBY = 2, 2 -- lines of quests and of landmarks at a spot, at most
 local HERE_YD = 15 -- closer: "You're here"
@@ -55,7 +75,7 @@ function ZoneInfo.CursorTile()
 end
 
 ---------------------------------------------------------------------------
--- Hover: the zone under the cursor, 20 times a second
+-- Hover: the zone under the cursor, 20 times a second; each frame on the big map
 ---------------------------------------------------------------------------
 
 -- The zone at (col, row): Atlas's, worked out again only when the area under it changes (a hover
@@ -100,15 +120,101 @@ local function Hover()
 end
 
 ---------------------------------------------------------------------------
--- Its look: its name brighter, on the canvas shown
+-- Its look: its name glowing, on the canvas shown
 ---------------------------------------------------------------------------
 
+local DIRS = {} -- [ring][spoke] = the unit offset of its copy
+for r = 1, #RINGS do
+	DIRS[r] = {}
+	for j = 1, SPOKES do
+		local t = (j - 1 + (r % 2 == 0 and 0.5 or 0)) * 2 * math.pi / SPOKES -- /: never 0 (a constant)
+		DIRS[r][j] = { math.cos(t), math.sin(t) }
+	end
+end
+
+-- A canvas's two glows (one for the name pointed at, one still going from the name before), made the first time a
+-- name on it is pointed at: regions of the canvas under its names (ARTWORK: a name is OVERLAY), so they show, move
+-- and go with it. A glow: its copies [1..], name (the font string it's round; nil: hidden), size (the name's then),
+-- a (its light, 0..1), s and v (its rings' spread, of their radius, and its speed), to (1 coming, 0 going), still
+-- (come: nothing to work).
+local function Glows(c)
+	local gs = c.glows
+	if not gs then
+		gs = {}
+		for n = 1, 2 do
+			local g = { a = 0, s = 1, v = 0, to = 0 }
+			for i = 1, #RINGS * SPOKES do
+				g[i] = c:CreateFontString(nil, "ARTWORK")
+				g[i]:Hide()
+			end
+			gs[n] = g
+		end
+		c.glows = gs
+	end
+	return gs
+end
+
+local function Hide(g)
+	if not g.name then return end
+	for i = 1, #g do g[i]:Hide() end
+	g.name = nil
+end
+
+-- Its copies where its spread and light are now: each ring's at its radius round the name, at the name's own
+-- opacity (ui/Labels.lua: fs.base).
+local function Place(g)
+	local fs = g.name
+	local k, a = math.max(1, g.size / REF) * g.s, g.a * glowK * (fs.base or 1) * (fs.flags == "" and BARE or 1) -- /: never 0 (a constant)
+	local i = 0
+	for r, ring in ipairs(RINGS) do
+		local rad, alpha = ring[1] * k, math.min(1, ring[2] * a)
+		for j = 1, SPOKES do
+			i = i + 1
+			local d = DIRS[r][j]
+			g[i]:SetPoint("CENTER", fs, "CENTER", d[1] * rad, d[2] * rad)
+			g[i]:SetAlpha(alpha)
+		end
+	end
+end
+
+-- fs glows: on the canvas's glow that's free, or the dimmer (a name left a moment ago goes on going on the other),
+-- its copies the name as it's dressed now, in the glow's colour; full: at once, as it stood.
+local function Glow(c, fs, full)
+	local gs = Glows(c)
+	local g = (not gs[1].name or gs[2].name and gs[1].a <= gs[2].a) and gs[1] or gs[2]
+	g.name, g.size, g.to, g.still = fs, fs.size, 1, full
+	g.a, g.s, g.v = full and 1 or 0, full and 1 or SPREAD_FROM, 0
+	for i = 1, #g do
+		g[i]:SetFont(fs.font, fs.size, "")
+		g[i]:SetText(fs.text)
+		g[i]:SetTextColor(glowRGB[1], glowRGB[2], glowRGB[3], 1)
+		g[i]:Show()
+	end
+	Place(g)
+	return g
+end
+
+-- A glow coming or going, a frame on.
+local function Move(g, dt)
+	if dt > MAX_DT then dt = MAX_DT end
+	local to = g.to
+	g.a = g.a + (to - g.a) * (1 - math.exp(-dt / (to == 1 and IN_S or OUT_S))) -- /: never 0 (constants)
+	g.v = g.v + (STIFF * ((to == 1 and 1 or SPREAD_OUT) - g.s) - DAMP * g.v) * dt
+	g.s = g.s + g.v * dt
+	if to == 0 and g.a < GONE then return Hide(g) end
+	if to == 1 and g.a > 0.995 and math.abs(g.s - 1) < 0.003 and math.abs(g.v) < 0.03 then
+		g.a, g.s, g.v, g.still = 1, 1, 0, true
+	end
+	Place(g)
+end
+
 -- Its name on the labels' shown canvas (ui/Labels.lua: each name's font string carries its label, fs.label, and
--- how it's dressed: fs.color, fs.font, fs.size, fs.flags): the name alone, in the pointed-at look (its colour; its
--- size and outline where they differ), then back as it was dressed, your zone's look if it's yours (one a layout
--- has dressed again since is left be: what it's told of the font is kept on it, so the layout sets its own). Its
--- level line (label.line, the same zone's) keeps its own colour: that says its difficulty.
-local named = {} -- zone, c: the canvas; fs: the name lit; was, size, flags: its colour, size and outline before
+-- how it's dressed: fs.font, fs.size, fs.flags): the name alone glows, in the pointed-at size and outline where
+-- the settings change them, then goes back as it was dressed and its glow goes out (one a layout has dressed again
+-- since is left be: what it's told of the font is kept on it, so the layout sets its own). Its level line
+-- (label.line, the same zone's) is left alone. The zone still pointed at when a new layout's canvas shows glows
+-- there at once, as it stood: no second coming. The canvas left has its glows hidden (it's gone with its names).
+local named = {} -- zone, c: the canvas; fs, label: the name glowing; glow: its; size, flags: as it was dressed; hsize, hflags: as pointed at
 local function Dress(fs, size, flags)
 	if fs.size ~= size or fs.flags ~= flags then
 		fs:SetFont(fs.font, size, flags)
@@ -119,47 +225,64 @@ local function Name(zone)
 	if not hoverOn then zone = nil end
 	local c = UI.Labels.on and UI.Labels.front or nil
 	if zone == named.zone and c == named.c then return end
-	local fs, was = named.fs, named.was
-	if fs and fs.color == LABEL_HOVER then
-		fs:SetTextColor(was[1], was[2], was[3], 1) -- (its opacity is the font string's own alpha: ui/Labels.lua's Font)
-		fs.color = was
+	local stays = zone ~= nil and zone == named.zone
+	local fs, g, old = named.fs, named.glow, named.c
+	if fs and fs.label == named.label and fs.size == named.hsize and fs.flags == named.hflags then
 		Dress(fs, named.size, named.flags)
 	end
-	named.zone, named.c, named.fs, named.was = zone, c, nil, nil
+	if old and old ~= c then
+		if old.glows then Hide(old.glows[1]); Hide(old.glows[2]) end
+	elseif g and g.name == fs then
+		g.to, g.still = 0, false
+	end
+	named.zone, named.c, named.fs, named.label, named.glow = zone, c, nil, nil, nil
 	local p = zone and c and c.pools.label
 	for i = 1, p and p.n or 0 do
 		fs = p[i]
 		if fs.label.areaID == zone and not fs.label.line then
-			named.fs, named.was, named.size, named.flags = fs, fs.color, fs.size, fs.flags
-			fs:SetTextColor(LABEL_HOVER[1], LABEL_HOVER[2], LABEL_HOVER[3], 1)
-			fs.color = LABEL_HOVER
+			named.fs, named.label, named.size, named.flags = fs, fs.label, fs.size, fs.flags
 			Dress(fs, math.floor(fs.size * hoverK + 0.5), hoverFlags or fs.flags)
+			named.hsize, named.hflags = fs.size, fs.flags
+			named.glow = Glow(c, fs, stays)
 			break
 		end
 	end
 end
+-- The name glowing now, how lit its glow is, how spread, and its colour (the tests).
+function ZoneInfo.Lit()
+	local g = named.glow
+	if g then return named.fs.text, g.a, g.s, glowRGB end
+end
 
+-- (On the big map the zone is looked for each frame: its name's glow answers the pointer at once, not up to EVERY
+-- late. At the minimap's size there's no name to glow.)
 local since = EVERY
 Runtime.Step("ui", "map: zone hover", function(elapsed)
 	since = since + elapsed
-	if since >= EVERY then
+	if since >= EVERY or UI.BigMap.big then
 		since = 0
 		Hover()
 	end
 	Name(hover.zone)
+	local gs = named.c and named.c.glows
+	if gs then
+		for i = 1, 2 do
+			if gs[i].name and not gs[i].still then Move(gs[i], elapsed) end
+		end
+	end
 end, { shownOnly = Window.frame })
--- The pointed-at look's settings: one lit now is set back, and lit again in the new look at the next frame.
-local function SetHoverColor(v)
-	local _, c = UI.Feel.RGB(HOVER_COLORS, v, HOVER_COLORS[1][1])
-	Name(nil)
-	LABEL_HOVER[1], LABEL_HOVER[2], LABEL_HOVER[3] = c[1], c[2], c[3]
-end
+-- The glow's settings and the pointed-at name's: one glowing now goes out, and comes again as set at the next frame.
 UI.Feel.Add("map", "Names", {
-	{ key = "labels.hover", kind = "toggle", label = "Light up on hover", default = true, under = "labels.zones",
+	{ key = "labels.hover", kind = "toggle", label = "Glow on hover", default = true, under = "labels.zones",
 		apply = function(on) hoverOn = on ~= false end,
-		tip = "A zone's name takes a look of its own while you point at the zone on the big map. Open it (+) for its colour, size and outline." },
-	{ key = "labels.hoverColor", kind = "color", label = "Colour", under = "labels.hover", colors = HOVER_COLORS, default = HOVER_COLORS[1][1],
-		apply = SetHoverColor, tip = "The colour a zone's name lights up in." },
+		tip = "A zone's name glows while you point at the zone on the big map. Open it (+) for the glow's colour and strength, and the name's size and outline meanwhile." },
+	{ key = "labels.glowColor", kind = "color", label = "Colour", under = "labels.hover", colors = GLOW_COLORS, default = GLOW_COLORS[1][1],
+		apply = function(v)
+			Name(nil)
+			glowRGB = select(2, UI.Feel.RGB(GLOW_COLORS, v, GLOW_COLORS[1][1]))
+		end, tip = "The glow's colour." },
+	{ key = "labels.glowStrength", kind = "slider", label = "Strength", under = "labels.hover", min = 0.4, max = 1.6, step = 0.1, pct = true, default = glowK,
+		apply = function(k) Name(nil); glowK = k end, tip = "How strong the glow is." },
 	{ key = "labels.hoverSize", kind = "slider", label = "Size", under = "labels.hover", min = 1, max = 1.5, step = 0.05, pct = true, default = hoverK,
 		apply = function(k) Name(nil); hoverK = k end, tip = "How much bigger a zone's name is while you point at its zone." },
 	{ key = "labels.hoverOutline", kind = "select", label = "Outline", under = "labels.hover", options = HOVER_OUTLINES, default = "same",
@@ -170,6 +293,8 @@ UI.Feel.Add("map", "Names", {
 Window.frame:HookScript("OnHide", Runtime.Wrap("map: zone hover hidden", function()
 	hover.zone, hover.map, since = nil, nil, EVERY
 	Name(nil)
+	local gs = named.c and named.c.glows
+	if gs then Hide(gs[1]); Hide(gs[2]) end
 end))
 
 ---------------------------------------------------------------------------
