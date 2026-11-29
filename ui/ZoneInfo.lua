@@ -132,26 +132,29 @@ for r = 1, #RINGS do
 	end
 end
 
--- A canvas's two glows (one for the name pointed at, one still going from the name before), made the first time a
--- name on it is pointed at: regions of the canvas under its names (ARTWORK: a name is OVERLAY), so they show, move
--- and go with it. A glow: its copies [1..], name (the font string it's round; nil: hidden), size (the name's then),
--- a (its light, 0..1), s and v (its rings' spread, of their radius, and its speed), to (1 coming, 0 going), still
--- (come: nothing to work).
-local function Glows(c)
-	local gs = c.glows
-	if not gs then
-		gs = {}
+-- The two glows (one for the name pointed at, one still going from the name before), made the first time a name
+-- is pointed at: font strings of a frame of their own at the labels' frame's level, so under the names (a canvas is
+-- a level above), each set round the name it's for. Not regions of a canvas: a hidden map's canvases hold none
+-- (ui/Engine.lua parks theirs, so showing the map again shows no region at once). A glow: its copies [1..], name
+-- (the font string it's round; nil: hidden), size (the name's then), a (its light, 0..1), s and v (its rings'
+-- spread, of their radius, and its speed), to (1 coming, 0 going), still (come: nothing to work).
+local glows
+local function Glows()
+	if not glows then
+		local f = CreateFrame("Frame", nil, UI.Labels.frame)
+		f:SetAllPoints()
+		f:SetFrameLevel(UI.Labels.frame:GetFrameLevel())
+		glows = {}
 		for n = 1, 2 do
 			local g = { a = 0, s = 1, v = 0, to = 0 }
 			for i = 1, #RINGS * SPOKES do
-				g[i] = c:CreateFontString(nil, "ARTWORK")
+				g[i] = f:CreateFontString(nil, "ARTWORK")
 				g[i]:Hide()
 			end
-			gs[n] = g
+			glows[n] = g
 		end
-		c.glows = gs
 	end
-	return gs
+	return glows
 end
 
 local function Hide(g)
@@ -177,10 +180,10 @@ local function Place(g)
 	end
 end
 
--- fs glows: on the canvas's glow that's free, or the dimmer (a name left a moment ago goes on going on the other),
--- its copies the name as it's dressed now, in the glow's colour; full: at once, as it stood.
-local function Glow(c, fs, full)
-	local gs = Glows(c)
+-- fs glows: on the glow that's free, or the dimmer (a name left a moment ago goes on going on the other), its
+-- copies the name as it's dressed now, in the glow's colour; full: at once, as it stood.
+local function Glow(fs, full)
+	local gs = Glows()
 	local g = (not gs[1].name or gs[2].name and gs[1].a <= gs[2].a) and gs[1] or gs[2]
 	g.name, g.size, g.to, g.still = fs, fs.size, 1, full
 	g.a, g.s, g.v = full and 1 or 0, full and 1 or SPREAD_FROM, 0
@@ -213,7 +216,7 @@ end
 -- the settings change them, then goes back as it was dressed and its glow goes out (one a layout has dressed again
 -- since is left be: what it's told of the font is kept on it, so the layout sets its own). Its level line
 -- (label.line, the same zone's) is left alone. The zone still pointed at when a new layout's canvas shows glows
--- there at once, as it stood: no second coming. The canvas left has its glows hidden (it's gone with its names).
+-- there at once, as it stood: no second coming. A canvas left takes its names with it: the glows round them hidden.
 local named = {} -- zone, c: the canvas; fs, label: the name glowing; glow: its; size, flags: as it was dressed; hsize, hflags: as pointed at
 local function Dress(fs, size, flags)
 	if fs.size ~= size or fs.flags ~= flags then
@@ -230,8 +233,8 @@ local function Name(zone)
 	if fs and fs.label == named.label and fs.size == named.hsize and fs.flags == named.hflags then
 		Dress(fs, named.size, named.flags)
 	end
-	if old and old ~= c then
-		if old.glows then Hide(old.glows[1]); Hide(old.glows[2]) end
+	if old ~= c then
+		if glows then Hide(glows[1]); Hide(glows[2]) end
 	elseif g and g.name == fs then
 		g.to, g.still = 0, false
 	end
@@ -243,16 +246,17 @@ local function Name(zone)
 			named.fs, named.label, named.size, named.flags = fs, fs.label, fs.size, fs.flags
 			Dress(fs, math.floor(fs.size * hoverK + 0.5), hoverFlags or fs.flags)
 			named.hsize, named.hflags = fs.size, fs.flags
-			named.glow = Glow(c, fs, stays)
+			named.glow = Glow(fs, stays)
 			break
 		end
 	end
 end
--- The name glowing now, how lit its glow is, how spread, and its colour (the tests).
+-- The name glowing now, how lit its glow is, how spread, and its colour; the two glows (the tests).
 function ZoneInfo.Lit()
 	local g = named.glow
 	if g then return named.fs.text, g.a, g.s, glowRGB end
 end
+function ZoneInfo.Glows() return glows end
 
 -- (On the big map the zone is looked for each frame: its name's glow answers the pointer at once, not up to EVERY
 -- late. At the minimap's size there's no name to glow.)
@@ -264,10 +268,9 @@ Runtime.Step("ui", "map: zone hover", function(elapsed)
 		Hover()
 	end
 	Name(hover.zone)
-	local gs = named.c and named.c.glows
-	if gs then
+	if glows then
 		for i = 1, 2 do
-			if gs[i].name and not gs[i].still then Move(gs[i], elapsed) end
+			if glows[i].name and not glows[i].still then Move(glows[i], elapsed) end
 		end
 	end
 end, { shownOnly = Window.frame })
@@ -293,8 +296,7 @@ UI.Feel.Add("map", "Names", {
 Window.frame:HookScript("OnHide", Runtime.Wrap("map: zone hover hidden", function()
 	hover.zone, hover.map, since = nil, nil, EVERY
 	Name(nil)
-	local gs = named.c and named.c.glows
-	if gs then Hide(gs[1]); Hide(gs[2]) end
+	if glows then Hide(glows[1]); Hide(glows[2]) end
 end))
 
 ---------------------------------------------------------------------------

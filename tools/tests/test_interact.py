@@ -194,7 +194,7 @@ def test_zone_hover():
     _, lit, spread, rgb = UI.ZoneInfo.Lit()
     assert (lit, spread) == (1, 1) and [round(v, 2) for v in rgb.values()] == [1, 0.78, 0.1]
     assert list(label.color.values()) == [1, 0.82, 0, 0.95]
-    glow = next(g for g in UI.Labels.front.glows.values() if g.name is not None)
+    glow = next(g for g in UI.ZoneInfo.Glows().values() if g.name is not None)
     copies = [glow[i] for i in range(1, 33)]
     assert all(S[c].shown and S[c].text == "Elwynn Forest" and S[c].font[3] == "" for c in copies)
 
@@ -206,7 +206,7 @@ def test_zone_hover():
     # back to rest.
     G.Over(35.9, 51.3)  # Deadwind Pass: its name glows, Elwynn's glow goes; Elwynn's name as it was throughout
     glowing("Deadwind Pass")
-    going = next(g for g in UI.Labels.front.glows.values() if g.to == 0 and g.name is not None)
+    going = next(g for g in UI.ZoneInfo.Glows().values() if g.to == 0 and g.name is not None)
     for _ in range(4):
         sim.Step()
     assert going.a < 0.5
