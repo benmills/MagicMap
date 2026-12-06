@@ -30,7 +30,7 @@ local FIT = 0.92 -- a zone fitted with this much of the view
 local SPAN = 200 -- yards across the small window
 local SPAN_TILES = SPAN / Atlas.TILE_YARDS
 
--- big: grown (View.window.big); homeAlpha: View.window.homeAlpha; home: the Minimap's home spot
+-- big: grown (View.window.big); zoom: the zoom it opened at, its default while big; homeAlpha: View.window.homeAlpha; home: the Minimap's home spot
 -- and homeStrata its cluster's strata (Game's obs.minimap.home, an MM.ScreenRect, and homeStrata,
 -- through Model.minimap), once known. Until then LOW, the cluster's in Blizzard's FrameXML.
 local BigMap = { big = false, homeAlpha = 1, homeStrata = "LOW" }
@@ -153,6 +153,7 @@ local function Grow()
 	end
 	local you = Here()
 	if you then Motion.FlyTo(you.col, you.row, zoom, GROW_FLY, Follow) end
+	BigMap.zoom = (Motion.Goal()) -- (the big map's default, UI.DefaultZoom: where it opens, in Motion's range)
 end
 
 -- Back on you at the zoom you had, following.

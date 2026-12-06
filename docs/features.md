@@ -153,7 +153,7 @@ and a waypoint (or the icon tracked on it) is cleared; a quest stays followed. B
 tooltip, click it for its popup; its `×` stops it. Clicking a quest's area follows it (Track).
 Ctrl-click sets the game's waypoint (Ctrl-right-click clears
 it), Shift-click opens chat with a `/way` line, and right-click off an icon offers both. While the map is off its default (you dragged it, flew to a zone or zoomed),
-the gold reset arrow above the zoom buttons glides back to you. The mode button (Blizzard's red expand) turns to
+the gold reset arrow above the zoom buttons glides back to you (on the big map, back to you as it opened). The mode button (Blizzard's red expand) turns to
 its condense on the big map. On the big map, right-click leads with what's there: zone, subzones, coordinates, level
 range against yours, distance, quests, explored or not, and the landmarks nearby.
 

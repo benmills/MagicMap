@@ -17,8 +17,8 @@ local DEFAULTS = { layers = {}, minimap = "ours", shown = true, zoom = 384, foll
 -- The small map's default zoom (the reset button, the idle return, every load): with Blizzard's Minimap's zooms over
 -- it (obs.minimap.steps), the one chosen on the Default zoom slider ("zoom.default": its index, widest 1; by default
 -- the one before its closest the map reaches, following the window's size till one is chosen), no closer than the map
--- goes; else DEFAULTS.zoom. Only Blizzard's zooms: its blips and their tooltips show at each. While a small building's
--- auto-zoom holds the map in (ui/Interiors.lua), that.
+-- goes; before they're first known, DEFAULTS.zoom. Only Blizzard's zooms: its blips and their tooltips show at each.
+-- While a small building's auto-zoom holds the map in (ui/Interiors.lua), that.
 local function Reachable(s)
 	local n = 0
 	for i = 1, #s do
@@ -26,11 +26,33 @@ local function Reachable(s)
 	end
 	return n
 end
--- Blizzard's zooms the map reaches, how many, the default's index and the chosen one's (nil: not known yet).
-function UI.DefaultZoomIndex()
+-- Blizzard's zooms as last known, and the view's shorter side then. obs.minimap.steps is there only while its overlay
+-- could show: not over a zone change's frame or two (its radius isn't one of its zooms'), while a path's line is
+-- drawn, or while the map shows one you aren't on. Meanwhile the default is still one of them, at the window's size
+-- now (a zoom scales with it: ui/BigMap.lua's resize), not DEFAULTS.zoom: the idle return flew to that, and back to
+-- the real one 3 s later.
+local known, held, side = {}, {}, nil
+local function Zooms()
 	local mm = Model.minimap
 	local s = mm and mm.steps
-	if not s or UI.BigMap.big then return nil end
+	local w, h = Window.Size()
+	local now = math.min(w, h)
+	if s then
+		if now > 0 then
+			for i = 1, #s do known[i] = s[i] end
+			side = now
+		end
+		return s
+	end
+	if not side or now <= 0 then return nil end
+	for i = 1, #known do held[i] = known[i] * now / side end -- /: never 0 (side > 0: kept only then)
+	return held
+end
+-- Blizzard's zooms the map reaches, how many, the default's index and the chosen one's (nil: not known yet).
+function UI.DefaultZoomIndex()
+	if UI.BigMap.big then return nil end
+	local s = Zooms()
+	if not s then return nil end
 	local n = Reachable(s)
 	if n == 0 then return nil end
 	local auto = math.max(1, n - 1)
@@ -40,7 +62,10 @@ function UI.DefaultZoomIndex()
 	return math.min(chosen, n), s, n, auto
 end
 function UI.DefaultZoom()
-	if not UI.BigMap.big and UI.Interiors.Holding() then return UI.Motion.MAX_ZOOM end
+	-- The big map's own: the zoom it opened at (ui/BigMap.lua), so its reset arrow shows once you zoom or pan it and
+	-- goes back to how it opened, not to a zoom of the small map's.
+	if UI.BigMap.big then return UI.BigMap.zoom or Camera.cam.zoom end
+	if UI.Interiors.Holding() then return UI.Motion.MAX_ZOOM end
 	local i, s = UI.DefaultZoomIndex()
 	if i then return s[i] end
 	return DEFAULTS.zoom

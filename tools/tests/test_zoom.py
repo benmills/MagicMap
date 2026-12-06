@@ -245,3 +245,69 @@ def test_load_default_zoom():
     UI, mm = ns.UI, ns.Model.minimap
     assert mm.steps and abs(UI.Camera.cam.zoom - UI.DefaultZoom()) < 0.01 and mm.overlaid
     assert not errors(sim, ns), errors(sim, ns)
+
+
+SMALL = ("MagicMap2DB = { UI = { _v = 1, shown = true, follow = true, cluster = false,"
+         " window = { left = 20, top = 300, w = 234, h = 219 } } }")
+
+
+def test_default_zoom_held():
+    """Blizzard's zooms unknown for a while (a zone change's odd radius; a map you aren't on), the default stays the
+    one last known (ui/View.lua), so the idle return has nowhere else to fly: the zoom never visits DEFAULTS.zoom."""
+    L, sim, ns = boot(SMALL)
+    sim.cursorX, sim.cursorY = 5, 5  # (off the map: the idle return waits while it's pointed at)
+    sim.Run(6)
+    UI, cam = ns.UI, ns.UI.Camera.cam
+    home = UI.DefaultZoom()
+    assert ns.Model.minimap.steps and abs(cam.zoom - home) < 0.01 and abs(home - 384) > 5
+
+    # A few frames of a radius none of its zooms has (seen a frame on): no steps, the same default, the zoom kept.
+    L.execute("SimRadius = C_Minimap.GetViewRadius; C_Minimap.GetViewRadius = function() return 77 end")
+    sim.Step()
+    for _ in range(3):
+        sim.Step()
+        assert ns.Model.minimap.steps is None and abs(UI.DefaultZoom() - home) < 0.01
+    L.execute("C_Minimap.GetViewRadius = SimRadius")
+    for _ in range(360):
+        sim.Step()
+        assert abs(cam.zoom - home) < 0.01
+
+    # Another continent looked at, left alone: back to you in one flight, at that default (not 384 and on again).
+    sim.Slash("/mm map Kalimdor")
+    sim.Run(1)
+    assert not UI.Camera.follow and ns.Model.minimap.steps is None and abs(UI.DefaultZoom() - home) < 0.01
+    sim.Run(4)
+    assert UI.Camera.follow and abs(cam.zoom - home) < 0.01
+    for _ in range(300):
+        sim.Step()
+        assert abs(cam.zoom - home) < 0.01
+    assert not errors(sim, ns), errors(sim, ns)
+
+
+def test_big_map_reset():
+    """The big map's default is the zoom it opened at: no reset arrow as it opens or shrinks back, one once you zoom
+    it, and a click goes back to how it opened (not to a zoom of the small map's)."""
+    L, sim, ns = boot(SMALL)
+    sim.cursorX, sim.cursorY = 5, 5
+    sim.Run(6)
+    UI, cam, ctl = ns.UI, ns.UI.Camera.cam, ns.UI.Controls
+    small = cam.zoom
+
+    def arrow(frames):
+        seen = set()
+        for _ in range(frames):
+            sim.Step()
+            seen.add(bool(ctl.zoomReset.IsShown(ctl.zoomReset)))
+        return seen
+
+    UI.BigMap.Toggle()
+    assert arrow(60) == {False}
+    opened = cam.zoom
+    assert opened < small and abs(UI.DefaultZoom() - opened) < 0.01
+    sim.Click(ctl.zoomIn)
+    assert arrow(40) == {True} and cam.zoom > opened * 1.2
+    sim.Click(ctl.zoomReset)
+    assert arrow(60) == {False} and abs(cam.zoom - opened) < 0.01
+    UI.BigMap.Toggle()
+    assert arrow(60) == {False} and abs(cam.zoom - small) < 0.01
+    assert not errors(sim, ns), errors(sim, ns)

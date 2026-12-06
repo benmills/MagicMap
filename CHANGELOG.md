@@ -4,6 +4,12 @@ Each release's notes, newest first. The zips are on [GitHub](https://github.com/
 
 ## Unreleased
 
+- **The small map no longer zooms out and back by itself.** Now and then (crossing into a zone, after looking at
+  another continent) the map lost track of Blizzard's minimap zooms for a moment, flew to a stand-in zoom and
+  came back three seconds later. It keeps the default it had.
+- **The big map's reset arrow goes back to how the map opened.** It used to show from the moment the big map
+  opened, and a click sent it to a zoom meant for the small map. Now it shows once you zoom or pan, and a click
+  takes you back to yourself at the zoom the map opened with.
 - **A download half the size.** The repainted map patches carried colour data under their see-through parts, which
   no zip could shrink; it's gone, and the zip is about 13 MB, down from 24. What the patches draw is unchanged.
 - **No more hitch ten seconds after logging in.** MagicMap measured its own memory 10 seconds after every login and

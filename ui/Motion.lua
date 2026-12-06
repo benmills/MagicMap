@@ -342,10 +342,16 @@ end
 -- Each frame while shown: the camera's flight, chase, drag and idle return; what Camera reports
 ---------------------------------------------------------------------------
 
--- Off its default: not following you, or not at the default zoom (UI.DefaultZoom: a zoom within RESET_TOL of it is it).
+-- Off its default: not following you, or not headed for the default zoom (UI.DefaultZoom: a zoom within RESET_TOL of
+-- it is it). The zoom the camera is headed for, not the one it's at: a flight to the default isn't off it on the way
+-- (the big map opening: no reset arrow for the length of its flight out). Shrinking back from the big map, the zoom
+-- isn't judged: the window is between sizes, and the small map's default is for the size it lands at.
 local RESET_TOL = 1 -- px per tile
 function Motion.OffDefault()
-	return not Camera.follow or math.abs(Camera.cam.zoom - UI.DefaultZoom()) > RESET_TOL
+	if not Camera.follow then return true end
+	local big = UI.BigMap
+	if big.Small() and not big.big then return false end
+	return math.abs((Motion.Goal()) - UI.DefaultZoom()) > RESET_TOL
 end
 
 -- Pinned (the pin button, ui/Controls.lua): the view you panned or zoomed to holds (no idle return, no framing's
