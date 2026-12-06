@@ -174,7 +174,8 @@
 ---@field steps? number[]     the overlay on: the map's zoom (view px a tile) at which each of the Minimap's zooms 0..5
 ---                           (1..6, rising) covers the window around you just so; while followed the wheel steps through them
 ---@field instance? boolean    in an instance where the client withholds where you are: Blizzard's own Minimap (its ground
----                           too) fills the window, over the map UI blanks (ui/Window.lua's curtain)
+---                           too) fills the window, over the map UI blanks (ui/Window.lua's curtain), at the zoom UI
+---                           says (View.minimapZoom); no steps, minZoom or maxZoom meanwhile
 ---@field minZoom? number     with steps: the map's zoom further out than which its blips aren't shown (its widest too small)
 ---@field names? string[]      a blip's under the cursor (the overlay's): the names its tooltip lists, stacked ones each; UI
 ---                           draws them (ui/BlipTip.lua). nil: none, or Blizzard's own tooltip shows (a name it keeps secret)

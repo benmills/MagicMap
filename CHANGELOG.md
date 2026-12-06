@@ -4,6 +4,10 @@ Each release's notes, newest first. The zips are on [GitHub](https://github.com/
 
 ## Unreleased
 
+- **Zooming works in dungeons and raids.** In an instance, where Blizzard's own minimap stands in for the map, the
+  wheel and the zoom buttons now step through its six zooms in order, on the big map too. Before, the wheel could
+  skip about, never reached the two closest zooms, and did nothing on the big map. Going in no longer changes the
+  zoom (it could change twice), and coming out the map is at the zoom you had.
 - **The small map no longer zooms out and back by itself.** Now and then (crossing into a zone, after looking at
   another continent) the map lost track of Blizzard's minimap zooms for a moment, flew to a stand-in zoom and
   came back three seconds later. It keeps the default it had.

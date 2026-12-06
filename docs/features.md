@@ -91,7 +91,9 @@ While the map follows you the wheel and the zoom buttons step through Blizzard's
 its widest, or in past its closest, the blips hide and the zoom glides. They hide on the big map and while a
 path's line is drawn (our arrow and our smooth zoom then). While they show, our flight point and waypoint pins step aside
 (Blizzard's own are there). In an instance that hides where you are, Blizzard's
-own minimap shows, ground and all. (Since game build 1.60.1.70862 addons can't read the blips, so MagicMap draws
+own minimap shows, ground and all, at your default zoom's step of its six: the wheel and the zoom buttons step
+through them, on the big map too, and the reset arrow (or leaving it alone) goes back to the default's. The map
+itself waits as you left it, so coming out it's at the zoom you had. (Since game build 1.60.1.70862 addons can't read the blips, so MagicMap draws
 none of its own.) Their tooltips are ours, in our pins' look, where the game lets addons read a blip's name: a
 herb or ore led by the icon of what it gives, in the colour of your skill against it (red, orange, yellow, green,
 grey) with the skill it needs in a pill beside it, its profession under it; an NPC's title under its name ("General

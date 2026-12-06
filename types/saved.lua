@@ -59,6 +59,8 @@
 ---@field bigWindow? MM.ScreenRect  the big window's rect, once moved or resized; nil: EXPANDED_SIZE of the screen, centred
 ---@field shown boolean             the window was shown
 ---@field zoom number               the small window's pixels per tile
+---@field zoomStep? integer         the small map's default zoom as last known: which of Blizzard's Minimap's six (1 widest);
+---                                 an instance's Minimap opens at it after a /reload in there (ui/View.lua UI.InstanceDefault)
 ---@field follow boolean
 ---@field inst? MM.Inst             the map shown when not following
 ---@field center? { col: MM.Col, row: MM.Row }  where it was when not following

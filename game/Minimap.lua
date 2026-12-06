@@ -370,26 +370,22 @@ local function Overlay(w, here, inst)
 	Put(mm, w, x, y, half)
 end
 -- In an instance (the client withholds where you are: our map has nothing to show), Blizzard's Minimap as it is, ground
--- and all, over the map UI blanks (obs.minimap.instance): the biggest square centred in the window. Its zoom the step
--- nearest the map's zoom (obs.minimap.steps as outdoors, so the wheel steps through them).
+-- and all, over the map UI blanks (obs.minimap.instance): the biggest square centred in the window that's whole on
+-- the screen, the same at each of its zooms. Its zoom is UI's to say (View.minimapZoom, 0 widest: the wheel steps
+-- it, ui/Motion.lua), not the map's: there's no map under it for a zoom of ours to mean anything. No steps
+-- (obs.minimap.steps) meanwhile: those are the map's zooms that fit its blips around you.
 local function Instance(w, view)
 	local mm = Minimap
-	local p, cam = w.place, view.camera
+	local p = w.place
 	m.maxZoom, m.stepsOn = nil, false
-	if not cam or cam.w <= 0 then return Hide(mm, w) end
-	local k = p.w / cam.w -- /: never 0 (checked above)
-	Steps(p, k)
-	if not m.stepsOn then return Hide(mm, w) end
-	local want, best = 0, nil
-	for i = 0, ZOOMS do
-		local d = math.abs(math.log(m.steps[i + 1] / cam.zoom)) -- /: never 0 (a zoom > 0)
-		if not best or d < best then want, best = i, d end
-	end
-	-- A new zoom applied as it stays shown: its square the same size at every zoom (the steps fit it so), no tiles of
-	-- ours under it to line up with, so nothing to wait for (hidden, the black curtain showed while you zoomed).
-	if want ~= (m.zoom or 0) then m.zoom = want; mm:SetZoom(want) end
 	local x, y = p.left + p.w / 2, p.top - p.h / 2
-	Put(mm, w, x, y, m.steps[want + 1] * Radius(want) * YD * k)
+	local limit = math.min(p.w / 2, p.h / 2, x - EDGE, y - EDGE, UIParent:GetWidth() - x - EDGE, UIParent:GetHeight() - y - EDGE)
+	if limit <= 0 then return Hide(mm, w) end
+	-- A new zoom applied as it stays shown: its square the same size at every zoom, no tiles of ours under it to line
+	-- up with, so nothing to wait for (hidden, the black curtain showed while you zoomed).
+	local want = math.max(0, math.min(ZOOMS, view.minimapZoom or m.zoom or 0))
+	if want ~= (m.zoom or 0) then m.zoom = want; mm:SetZoom(want) end
+	Put(mm, w, x, y, limit)
 end
 
 -- Off (the overlay, or the takeover): its mask back.

@@ -49,6 +49,7 @@ local function Zooms()
 	return held
 end
 -- Blizzard's zooms the map reaches, how many, the default's index and the chosen one's (nil: not known yet).
+local index -- the default's, as last known
 function UI.DefaultZoomIndex()
 	if UI.BigMap.big then return nil end
 	local s = Zooms()
@@ -59,7 +60,16 @@ function UI.DefaultZoomIndex()
 	local t = UI.saved and UI.saved.feel -- (saved, not Feel.Get: the setting's default is this auto)
 	local chosen = t and t["zoom.default"] or auto
 	if type(chosen) ~= "number" or chosen < 1 then chosen = auto end -- (0: the old Auto)
-	return math.min(chosen, n), s, n, auto
+	index = math.min(chosen, n)
+	UI.saved.zoomStep = index
+	return index, s, n, auto
+end
+-- In an instance, where Blizzard's own Minimap shows in place of the map (ui/Motion.lua), its default zoom: the same
+-- one of its six as the small map's default (as Blizzard's keeps its zoom going in). The last known on the big map
+-- and after a /reload in there (saved: nothing says Blizzard's zooms in an instance); never known, the slider's
+-- own fallback.
+function UI.InstanceDefault()
+	return UI.DefaultZoomIndex() or index or 5
 end
 function UI.DefaultZoom()
 	-- The big map's own: the zoom it opened at (ui/BigMap.lua), so its reset arrow shows once you zoom or pan it and
@@ -145,10 +155,11 @@ function UI.Print(msg) print("|cffffd100MagicMap|r: " .. msg) end
 
 -- After a load, the map held at the default zoom (UI.DefaultZoom: Blizzard's zooms' once known, guessed at first and
 -- the window's saved size, applied a frame or two late, rescaling the zoom) till it's stood there SETTLED frames,
--- or you zoom (Motion.zooms), or the map's grown, or SETTLE_MAX s pass. settle: { zooms, still, at }, or nil.
+-- or you zoom (Motion.zooms), or the map's grown, or SETTLE_MAX s pass (not counting those in an instance, whose
+-- Minimap stands for the map). settle: { zooms, still, at }, or nil.
 local SETTLED, SETTLE_MAX = 30, 10
 local settle
-local OPTIONAL = { window = "table", bigWindow = "table", inst = "number", center = "table", clusterTune = "table", replace = "table", welcome = "boolean",
+local OPTIONAL = { window = "table", bigWindow = "table", inst = "number", center = "table", clusterTune = "table", replace = "table", welcome = "boolean", zoomStep = "number",
 	tracked = "table", path = "table", feel = "table", feelPage = "string" } -- types/saved.lua MM.SavedUI
 Command({ kind = "load", owner = "UI", spec = { version = 1, defaults = DEFAULTS, optional = OPTIONAL }, fn = function(s, fresh)
 	saved = s
@@ -161,6 +172,7 @@ Command({ kind = "load", owner = "UI", spec = { version = 1, defaults = DEFAULTS
 	end
 	UI.Feel.Loaded() -- (the saved looks reach what read them at load: the line, the areas)
 	live = UI.Feel.Get("zoom.default")
+	index = s.zoomStep and math.max(1, math.min(6, math.floor(s.zoomStep))) or nil
 	UI.Replace.Load(s, fresh)
 	-- Every login and /reload starts at the default zoom (not the last session's: zoomed off Blizzard's zooms its
 	-- blips stay hidden). Its zooms aren't known yet: the default's stand-in till they are.
@@ -219,12 +231,15 @@ Runtime.Step("ui", "ui: view", function()
 	window.big, window.homeAlpha, window.strata, window.level = BigMap.big, BigMap.homeAlpha, strata, level
 	view.minimap, view.inst, view.button = mode, Camera.inst or 0, saved.button
 	view.pathing = UI.Path and UI.Path.pathed or false -- (Path to's line laid out this frame or the last; Track's leaves the blips)
+	local mz = UI.Motion.InstanceZoom() - 1 -- (Blizzard's Minimap's zoom in an instance: from 0)
+	if mz ~= view.minimapZoom then view.minimapZoom, view.frame = mz, Runtime.frames end
 	view.keep = UI.Resources.Keep() -- (the tracker Game keeps on: ui/Resources.lua, game/Keep.lua)
 	replace.minimap, replace.worldmap = rmin, rworld -- (Game: M is ours only while worldmap; ui/Replace.lua)
 	if UI.Sockets.Update(view) then view.frame = Runtime.frames end -- (the world socket, an addon's layer)
 	local cam = Camera.cam
 	if settle then
 		local z = UI.DefaultZoom()
+		if Window.Blank() then settle.at = GetTime() end -- (an instance: Blizzard's zooms aren't known till you're out)
 		if UI.Motion.zooms ~= settle.zooms or BigMap.big or GetTime() - settle.at > SETTLE_MAX then
 			settle = nil
 		elseif math.abs(cam.zoom - z) > 0.01 then

@@ -216,8 +216,10 @@ MagicMap draws no blips of its own: since 1.60.1.70862 addon code can't read the
              game/Tracking.lua  Blizzard's tracking of what our layers draw (flight, quests, pois) off
     observe  game/parts/MinimapState.lua  obs.minimap: engaged, overlaid (its arrow is yours), the
                                 Minimap's zoom steps, mouse / blip (UI's hovers give way to a blip)
-    ui       ui/View.lua        UI.View(): minimap, window (place), here (you on the view)
-             ui/Motion.lua      the wheel steps through Blizzard's zooms while you're followed
+    ui       ui/View.lua        UI.View(): minimap, window (place), here (you on the view), minimapZoom
+                                (Blizzard's Minimap's own zoom, where it shows as itself: an instance)
+             ui/Motion.lua      the wheel steps through Blizzard's zooms while you're followed; in an
+                                instance it steps Blizzard's Minimap's zoom, the camera left as it was
     tests    tools/tests/test_takeover.py, replays R-G1, R-G2, R-G3
 
 ## Saved data and what Game hands over

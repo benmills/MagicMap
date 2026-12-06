@@ -47,6 +47,8 @@
 ---@field here? { x: number, y: number, zoom: number, w: number }|false  you on the view (its pixels from TOPLEFT), its zoom
 ---                              (pixels per tile) and width: where the overlay spike lays Blizzard's Minimap; false: not on it
 ---@field pathing? boolean      a path's line is drawn (ui/Path.lua: Path.drawing): the overlay steps aside, our zoom the map's
+---@field minimapZoom? integer  Blizzard's Minimap's zoom (0 widest .. 5) where it shows as itself, over a blank map (an
+---                              instance: obs.minimap.instance); nil: left at the zoom it has
 ---@field camera? MM.ViewCamera  where the map looks now, for telemetry's motion ring (docs/telemetry.md); Game copies it
 ---                              in its apply step, never acts on it. Its shape is UI's (OPEN).
 

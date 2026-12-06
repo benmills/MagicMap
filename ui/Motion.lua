@@ -69,6 +69,24 @@ local function Set(cx, cy, zoom)
 end
 
 ---------------------------------------------------------------------------
+-- In an instance
+---------------------------------------------------------------------------
+
+-- In an instance that withholds where you are, Blizzard's own Minimap fills the window over a blank map
+-- (obs.minimap.instance: ui/Window.lua's curtain, game/Minimap.lua), and the zoom is one of its ZOOMS, not the
+-- camera's: the wheel and the buttons step it, a notch a zoom, on the big map too; the reset and the idle return put
+-- it back on the default's (UI.InstanceDefault: the small map's). The camera isn't zoomed or dragged in there (nothing
+-- would show it), so the map is as you left it when you're out again.
+local ZOOMS = 6 -- Blizzard's Minimap's zooms (game/Minimap.lua)
+local inside -- the one chosen in there (1 widest .. ZOOMS); nil: the default's
+local function Instance()
+	local mm = ns.Model.minimap
+	return mm ~= nil and mm.instance == true
+end
+-- Blizzard's Minimap's zoom where it shows as itself (View.minimapZoom's, from 1).
+function Motion.InstanceZoom() return inside or UI.InstanceDefault() end
+
+---------------------------------------------------------------------------
 -- Zoom, flights, follow
 ---------------------------------------------------------------------------
 
@@ -137,11 +155,13 @@ function Motion.PastBlips()
 end
 
 -- The reset (ui/Controls.lua's button; auto: the idle return's): back to you, at the default zoom (UI.DefaultZoom),
--- following, unpinned; without where you are, the zoom alone. Yours counts as a zoom asked for (Motion.zooms).
+-- following, unpinned; without where you are, the zoom alone; in an instance, its Minimap's zoom. Yours counts as a
+-- zoom asked for (Motion.zooms).
 function Motion.Reset(auto)
 	local you, zoom = ns.Model.you, UI.DefaultZoom()
 	held = false
 	Motion.pinned = false
+	if Instance() then inside = nil; return end -- (Blizzard's Minimap's zoom: the camera is as it was)
 	if not auto then Motion.zooms = Motion.zooms + 1 end
 	if you.col then
 		Camera.inst = you.inst
@@ -155,6 +175,11 @@ end
 -- A zoom of `ticks` steps, in (> 0) or out; ticks stack onto the target. See Aim.
 Motion.zooms = 0 -- zooms asked for (the wheel, the buttons, the reset): ui/View.lua's load settling stops at one
 function Motion.ZoomStep(ticks, atCursor)
+	if Instance() then -- (not one of the map's: Motion.zooms as it was)
+		touched = GetTime()
+		inside = Clamp(Motion.InstanceZoom() + (ticks > 0 and 1 or -1), 1, ZOOMS)
+		return
+	end
 	Motion.zooms = Motion.zooms + 1
 	if Stepped(ticks) then Camera.Trace("wheel"); return end
 	step = nil
@@ -243,15 +268,25 @@ function Motion.Goal()
 	return zoom, cam.cx, cam.cy
 end
 
--- Following: the view centred on you (Model.you with an inst, or nil), but while a flight flies;
--- on a map that withholds where you are, the whole of it if we have its tiles, else the map
--- you came from stays.
+-- Following: the view centred on you (Model.you with an inst, or nil), but while a flight flies. On a map that
+-- withholds where you are, the whole of it if we have its tiles (else the map you came from stays), and the zoom you
+-- had again once you're somewhere. Not while Blizzard's Minimap is ours, though: in there its own shows over a blank
+-- map (obs.minimap.instance), and the camera waits as it was.
+local whole, before -- the map shown whole, and the zoom before that
 function Motion.Chase(you)
+	if not Camera.follow then whole, before = nil, nil end -- (yours to place from here)
 	if not (Camera.follow and you) or flight or framing then return end
+	local cam = Camera.cam
 	if you.col then
-		local cam = Camera.cam
+		if whole then
+			Set(cam.cx, cam.cy, before)
+			whole, before = nil, nil
+		end
 		cam.cx, cam.cy = you.col, you.row
-	elseif you.inst ~= Camera.inst and Atlas.Tiles(you.inst) then
+	elseif (you.inst ~= Camera.inst or you.inst ~= whole) and Atlas.Tiles(you.inst) then
+		local mm = ns.Model.minimap
+		if mm and mm.engaged then return end
+		whole, before = you.inst, before or cam.zoom
 		Motion.FitMap(you.inst)
 	end
 end
@@ -323,6 +358,7 @@ end
 
 local function StepDrag()
 	if not IsMouseButtonDown("LeftButton") then Motion.Release(); return end -- let go off the view
+	if Instance() then return end -- (no map under Blizzard's Minimap to pan)
 	local x, y = Screen()
 	if not press.moved and (math.abs(x - press.x) > CLICK_SLOP or math.abs(y - press.y) > CLICK_SLOP) then
 		press.moved, Camera.moving = true, true
@@ -345,9 +381,11 @@ end
 -- Off its default: not following you, or not headed for the default zoom (UI.DefaultZoom: a zoom within RESET_TOL of
 -- it is it). The zoom the camera is headed for, not the one it's at: a flight to the default isn't off it on the way
 -- (the big map opening: no reset arrow for the length of its flight out). Shrinking back from the big map, the zoom
--- isn't judged: the window is between sizes, and the small map's default is for the size it lands at.
+-- isn't judged: the window is between sizes, and the small map's default is for the size it lands at. In an
+-- instance, only its Minimap's zoom is judged.
 local RESET_TOL = 1 -- px per tile
 function Motion.OffDefault()
+	if Instance() then return inside ~= nil and inside ~= UI.InstanceDefault() end
 	if not Camera.follow then return true end
 	local big = UI.BigMap
 	if big.Small() and not big.big then return false end
@@ -361,9 +399,11 @@ function Motion.Pin(on) Motion.pinned = on and true or false end
 function Motion.Returns() return idleOn end -- (Return to default on)
 
 -- Off its default and left alone (small only, not hovered, Return after s untouched), back to you at the default zoom
--- (Motion.Reset; framing: StepFrame's). Pinned, never.
+-- (Motion.Reset; framing: StepFrame's). Pinned, never. An instance's zoom chosen goes with it, in there as the map's
+-- does and at once when you're out.
 local function StepIdle()
 	if framed or Motion.pinned or not idleOn or press or Animating() or UI.View().window.big then return end
+	if inside and not Instance() then inside = nil end -- (out of the instance: its zoom the default's the next time)
 	if Window.frame:IsMouseOver() or GetTime() - touched < idleAfter or not Motion.OffDefault() then return end
 	touched = GetTime() -- (tried: not again till it's waited once more, whatever it reaches)
 	Motion.Reset(true)

@@ -311,3 +311,58 @@ def test_big_map_reset():
     UI.BigMap.Toggle()
     assert arrow(60) == {False} and abs(cam.zoom - small) < 0.01
     assert not errors(sim, ns), errors(sim, ns)
+
+
+def test_instance_zoom():
+    """In an instance that withholds where you are, Blizzard's own Minimap shows in place of the map, and the zoom is
+    its own: going in changes nothing (its zoom the default's, the camera as it was), the wheel walks its six zooms in
+    order and stops at each end, on the big map too, a zoom left alone goes back to the default's, and out again the
+    map is at the zoom you had."""
+    L, sim, ns = boot(SMALL)
+    sim.cursorX, sim.cursorY = 5, 5
+    sim.Run(6)
+    UI, cam, ctl, view = ns.UI, ns.UI.Camera.cam, ns.UI.Controls, ns.UI.Window.view
+    zoom, default = cam.zoom, UI.DefaultZoomIndex()[0] - 1
+    blizzard = lambda: L.eval("Minimap:GetZoom()")  # noqa: E731
+    assert blizzard() == default
+
+    def watch(frames):
+        seen = set()
+        for _ in range(frames):
+            sim.Step()
+            seen.add((cam.zoom, blizzard(), bool(ctl.zoomReset.IsShown(ctl.zoomReset))))
+        return seen
+
+    def wheel(ticks):
+        got = []
+        for _ in range(abs(ticks)):
+            sim.Wheel(view, 1 if ticks > 0 else -1)
+            sim.Run(0.2)
+            got.append(blizzard())
+        return got
+
+    sim.restricted, sim.indoors, sim.player.inst = True, True, 36  # the Deadmines: its tiles ours, its minimap indoors
+    sim.FireEvent("PLAYER_ENTERING_WORLD", False, False)
+    assert watch(240) == {(zoom, default, False)} and ns.Model.minimap.instance
+
+    assert wheel(6) == [min(5, default + i) for i in range(1, 7)]
+    assert wheel(-7) == [max(0, 4 - i) for i in range(7)]
+    assert ctl.zoomReset.IsShown(ctl.zoomReset) and cam.zoom == zoom
+    sim.cursorX, sim.cursorY = 5, 5
+    sim.Run(4)  # left alone, the cursor off it: the default's again
+    assert watch(1) == {(zoom, default, False)}
+
+    UI.BigMap.Toggle()
+    sim.Run(1)
+    assert wheel(-1) == [default - 1] and wheel(1) == [default]
+    UI.BigMap.Toggle()
+    sim.Run(1)
+    assert blizzard() == default and cam.zoom == zoom
+
+    wheel(-1)
+    sim.cursorX, sim.cursorY = 5, 5
+    sim.restricted, sim.indoors, sim.player.inst = False, False, 0  # out: the map as you left it
+    sim.FireEvent("PLAYER_ENTERING_WORLD", False, False)
+    assert {z for z, _, _ in watch(240)} == {zoom} and blizzard() == default
+    assert not ctl.zoomReset.IsShown(ctl.zoomReset)
+    assert not errors(sim, ns), errors(sim, ns)
