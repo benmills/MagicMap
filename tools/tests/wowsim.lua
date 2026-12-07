@@ -2277,6 +2277,10 @@ function Sim.HBDPins(major)
 	local pins = { Minimap = Minimap, minimapPins = {}, activeMinimapPins = {}, minimapPinRegistry = {},
 		worldmapPins = {}, worldmapPinRegistry = {}, worldmapProvider = { forceUpdate = false }, last = {} }
 	local provider, canvas, free, used = pins.worldmapProvider, WorldMapFrame.canvas, {}, {}
+	-- The map the provider is on (MapCanvasDataProviderMixin:GetMap): the world map, its pins those placed on it now.
+	local map = { GetMapID = function() return WorldMapFrame.mapID end }
+	function map:EnumeratePinsByTemplate() return next, used end
+	function provider:GetMap() return map end
 
 	local function release(pin)
 		used[pin] = nil
@@ -2446,6 +2450,14 @@ function Sim.QuestieIcon(data)
 	icon:SetFixedFrameLevel(true)
 	icon:Hide()
 	icon.data = data
+	-- Its tooltip as Questie fills it (MapIconTooltip.Show): from the icons its library has pinned on the world map,
+	-- here their quests' ids (Sim.questieTip).
+	icon:SetScript("OnEnter", function()
+		local ids = {}
+		for pin in Sim.questiePins.worldmapProvider:GetMap():EnumeratePinsByTemplate() do ids[#ids + 1] = pin.icon.data.Id end
+		table.sort(ids)
+		Sim.questieTip = ids
+	end)
 	return icon
 end
 

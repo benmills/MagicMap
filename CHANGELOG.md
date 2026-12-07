@@ -4,6 +4,9 @@ Each release's notes, newest first. The zips are on [GitHub](https://github.com/
 
 ## Unreleased
 
+- **Questie's icons show their tooltip wherever they are on the map.** Questie fills an icon's tooltip from the icons
+  on Blizzard's world map, which stays on the zone it last showed, so on MagicMap an icon in another zone (the next
+  one over when zoomed out, a far one on the big map) had none. Now every Questie icon on the map has its tooltip.
 - **`/mm pins` says why a pin won't hover or click.** With the cursor on the spot, it lists MagicMap's pins and
   other addons' icons there (Questie's by kind and quest), which of them has the mouse, and how many of the map's
   pins in view sit under another pin or under an addon's icon. It's saved with a mark, for a bug report.

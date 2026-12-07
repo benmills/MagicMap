@@ -215,3 +215,40 @@ def test_pins_report():
     assert any("under another of ours at its centre (offers under quests 1" in g for g in got), got
     assert any(g.startswith("  other addons' here: none on the map") for g in got), got
     assert not errors(sim, ns), errors(sim, ns)
+
+
+def test_questie_tooltip():
+    """A Questie icon's tooltip lists the icons its library has pinned on Blizzard's world map: hosted on ours, one off
+    that map (another zone's) lists itself and the rest all the same, and given back its OnEnter is Questie's again."""
+    L, sim, ns = boot()
+    sim.Slash("/mm toggle")
+    ns.UI.Window.frame.SetSize(ns.UI.Window.frame, 300, 300)
+    sim.Run(3)
+    G = L.globals()
+    q = sim.LoadQuestie()
+    sim.FireEvent("ADDON_LOADED", "Questie")
+
+    def icon(qid, col, row):
+        i = sim.QuestieIcon(L.table_from({"Type": "monster", "Id": qid}))
+        north, west = ns.Atlas.TileToWorld(col, row)
+        q.AddWorldMapIconWorld(q, G.Questie, i, 0, west, north, 3)
+        return i
+
+    def tip(i):
+        sim.FireScript(i, "OnEnter")
+        return list(sim.questieTip.values())
+
+    you = ns.Model.you
+    here, far = icon(60, you.col, you.row), icon(99, you.col + 6, you.row - 6)  # in Elwynn; off its map
+    own = far.GetScript(far, "OnEnter")
+    assert tip(far) == [60]  # Questie's alone: the world map (Elwynn's) has no pin for the far one
+    sim.Run(0.5)
+    canvas = ns.UI.View().sockets.world.frame
+    assert hosted(L, {"here": here, "far": far}, canvas) == ["far", "here"]
+    assert tip(far) == [60, 99] and tip(here) == [60, 99]
+    provider = q.worldmapProvider
+    assert provider.GetMap(provider).GetMapID() == 1429  # (the library's own map again after the call)
+    sim.Slash("/mm toggle")  # given back
+    sim.Run(0.5)
+    assert L.eval("rawequal")(far.GetScript(far, "OnEnter"), own) and tip(far) == [60]
+    assert not errors(sim, ns), errors(sim, ns)

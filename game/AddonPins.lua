@@ -8,7 +8,7 @@
 -- left be. Ours is a zone map close up and a continent's zoomed out, so past CONTINENT_ZOOM only pins
 -- flagged for continents come; pins for their own zone map alone (Questie's -1, its route lines), frames
 -- bigger than pins, and Questie's "?" or "!" where our quests or offers layer shows the same are never
--- borrowed. A Questie log is thousands of pins, so borrowing, giving back and re-placing at a new zoom
+-- borrowed. A Questie icon's tooltip lists the icons on our map while it's hosted (Entered), not those on Blizzard's. A Questie log is thousands of pins, so borrowing, giving back and re-placing at a new zoom
 -- are jobs (NEWS_MS a frame with something to show soon, else JOB_MS; 2400 SetPoints are ~0.7 ms
 -- in the client), each kind on one Runtime.Worker made at load (the regular pass runs every second the
 -- map is shown: a job made for each would be a coroutine, a closure and a handle of garbage a second),
@@ -38,7 +38,7 @@ local OUTDOOR_WIDEST = 466 + 2 / 3 -- yd across the Minimap's view at zoom 0 out
 local NONE = {}
 
 local copies, hooks = {}, {} -- { lib, tag (the renamed part: "Questie") }; lib -> { [method] = the function hooked }
-local hosted, seen = {}, {} -- icon -> { home, points, shown, level, fixed, socket, inst, col, row, key (its addon's) }
+local hosted, seen = {}, {} -- icon -> { home, points, shown, level, fixed, socket, inst, col, row, key (its addon's), enter, lib (Entered's) }
 local on, turnIns, offers = {}, {}, {} -- the pass's addon layers on: "addon:<key>" -> true; quests whose turn-in
 -- we show; quests to pick up we show
 local socket, inst, zoom -- where they're hosted: the holder on the socket's frame, instance and zoom
@@ -152,14 +152,53 @@ local function SetLevel(icon, level, fixed)
 	if fixed then icon:SetFixedFrameLevel(true) end
 end
 
-local function Claim(icon, level, key)
+-- Questie fills an icon's tooltip from the icons its library has pinned on Blizzard's world map, whichever map that
+-- frame is on, shown or not: the hovered one's quest, and those clustered round it. Hosted on our map an icon needn't
+-- be on that map (Blizzard's stays on the zone it last showed: an icon in the next zone over, a far one on the big
+-- map), and its tooltip then came up empty. So a hosted Questie icon's OnEnter is ours round its own (rec.enter): for
+-- the length of that call its library's world map is a stand-in that lists every icon the library has, wherever
+-- Blizzard's map is. Given back, the icon's own OnEnter again. (Only that call: the library places its pins through
+-- the same map.)
+local standLib, standReal -- the library whose icons the stand-in lists, and the map it stands in for (for the call)
+local standPin = {} -- the pin it hands out, one icon at a time
+local standMap = setmetatable({}, { __index = function(_, k) return standReal and standReal[k] end })
+function standMap:EnumeratePinsByTemplate()
+	local pins, icon = standLib.worldmapPins, nil
+	return function()
+		repeat icon = next(pins, icon) until icon == nil or rawget(icon, "data") ~= nil
+		if icon == nil then return nil end
+		standPin.icon = icon
+		return standPin
+	end
+end
+local function Stand() return standMap end
+local function Entered(self, ...)
+	local rec = hosted[self]
+	if not (rec and rec.enter) then return end
+	local provider = rec.lib.worldmapProvider
+	if type(provider) ~= "table" or type(provider.GetMap) ~= "function" then return rec.enter(self, ...) end
+	local own = rawget(provider, "GetMap") -- (nil: inherited, and so again after)
+	standLib, standReal = rec.lib, provider:GetMap()
+	provider.GetMap = Stand
+	local ok, err = pcall(rec.enter, self, ...)
+	provider.GetMap = own
+	standLib, standReal = nil, nil
+	if not ok then error(err, 0) end
+end
+
+local function Claim(icon, level, copy, ref)
 	local rec = { home = icon:GetParent(), points = {}, shown = icon:IsShown(), level = icon:GetFrameLevel(),
-		fixed = icon:HasFixedFrameLevel(), socket = socket, inst = inst, key = key }
+		fixed = icon:HasFixedFrameLevel(), socket = socket, inst = inst, key = Key(copy, ref) }
 	for i = 1, icon:GetNumPoints() do rec.points[i] = { icon:GetPoint(i) } end
 	icon:SetParent(socket)
 	SetLevel(icon, level, rec.fixed)
 	icon:ClearAllPoints()
 	icon:Show() -- as the library does when it places one
+	local enter = copy.tag == "Questie" and icon:GetScript("OnEnter")
+	if enter and enter ~= Entered then
+		rec.enter, rec.lib = enter, copy.lib
+		icon:SetScript("OnEnter", Entered)
+	end
 	hosted[icon] = rec
 	return rec
 end
@@ -167,6 +206,7 @@ end
 -- Where it was; one the library has placed since is the library's, but its level is still ours.
 local function Restore(icon, rec)
 	hosted[icon] = nil
+	if rec.enter and icon:GetScript("OnEnter") == Entered then icon:SetScript("OnEnter", rec.enter) end
 	if icon:GetParent() == rec.socket then
 		icon:SetParent(rec.home)
 		icon:ClearAllPoints()
@@ -255,7 +295,7 @@ local function Sync()
 						if rec and icon:GetParent() ~= socket then Restore(icon, rec); rec = nil end -- the library took it back
 						if rec or (icon:GetWidth() <= MAX_SIZE and icon:GetHeight() <= MAX_SIZE) then
 							seen[icon] = true
-							rec = rec or Claim(icon, level, Key(copy, ref))
+							rec = rec or Claim(icon, level, copy, ref)
 							if icon:GetFrameLevel() ~= level then SetLevel(icon, level, rec.fixed) end -- (the window raised)
 							local col, row = Atlas.WorldToTile(data.y, data.x) -- (HBD's x is west, y north)
 							if col ~= rec.col or row ~= rec.row then
