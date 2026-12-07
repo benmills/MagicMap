@@ -271,6 +271,7 @@ def state(s) -> list[str]:
     for layer in s.get("layers") or []:
         out.append(f"layer {layer.get('name')}{' busy' if layer.get('busy') else ''} zoom {num(layer.get('zoom'))}"
                    f" region {layer.get('region')}")
+    out.extend(str(line).strip() if i else str(line) for i, line in enumerate((s.get("pins") or {}).get("said") or []))
     return out
 
 

@@ -547,3 +547,75 @@ function Pins.Tap(button)
 	waiting = true -- (its tooltip again once the popup closes)
 	return true
 end
+
+---------------------------------------------------------------------------
+-- /mm pins (game/AddonPins.lua): ours at the cursor and in view
+---------------------------------------------------------------------------
+
+-- Why our pins don't hover now, in words; nil: they do.
+local function Gate()
+	local mm = Model.minimap
+	if Window.Blank() then return "an instance: Blizzard's minimap stands in for the map" end
+	if mm and mm.blip then return "a blip of Blizzard's is under the cursor (its tooltip comes first)" end
+	if not (inside or mm and mm.mouse) then return "the map doesn't have the mouse (the cursor is off it, or something over it took it)" end
+end
+
+-- View.pins (types/view.lua), built only when /mm pins asks: the cursor on the map, why our pins don't hover (gate),
+-- the one hovered, every one of ours whose box holds the cursor (`under`, the topmost layer first: the hover takes
+-- the first layer's nearest), and every one of ours shown (`pins`: where, its size, in view or not, and `by`: the
+-- layer of ours that has its centre instead of it, so it can't be hovered there). nil while the map is hidden.
+function Pins.Report()
+	if not Window.frame:IsShown() then return nil end
+	local cam, w, h = Camera.cam, Window.Size()
+	local z, cx, cy = cam.zoom, cam.cx, cam.cy
+	local x, y = Window.Cursor()
+	local all, counts = {}, {}
+	for _, at in ipairs(layers) do
+		local l = at.layer
+		local c = l.front
+		local p = l.on and c and c.alpha > 0 and c.pools.pin
+		local n = 0
+		for i = 1, p and p.n or 0 do
+			local o = p[i]
+			if not (o.amin and z < o.amin) then
+				local e = o.entry
+				local px, py = (o.acol - cx) * z + w / 2, (o.arow - cy) * z + h / 2
+				local seen = px >= 0 and px <= w and py >= 0 and py <= h
+				if seen then n = n + 1 end
+				all[#all + 1] = { layer = l.name, key = tostring(e.key), name = e.name and tostring(e.name) or nil,
+					col = o.acol, row = o.arow, size = o.psize, x = px, y = py, seen = seen }
+			end
+		end
+		if p then counts[#counts + 1] = { name = l.name, level = l.level, pins = n } end
+	end
+	-- The one the hover would take at a point: the first layer with any, its nearest (Under's rule, on `all`).
+	local function Top(px, py)
+		local best, d
+		for i = 1, #all do
+			local q = all[i]
+			if best and q.layer ~= best.layer then return best end
+			local dx, dy, r = q.x - px, q.y - py, q.size / 2
+			if dx >= -r and dx <= r and dy >= -r and dy <= r and not (best and dx * dx + dy * dy >= d) then
+				best, d = q, dx * dx + dy * dy
+			end
+		end
+		return best
+	end
+	local under = {}
+	for i = 1, #all do
+		local q = all[i]
+		local dx, dy, r = q.x - x, q.y - y, q.size / 2
+		if dx >= -r and dx <= r and dy >= -r and dy <= r then
+			under[#under + 1] = { layer = q.layer, key = q.key, name = q.name, size = q.size, off = math.sqrt(dx * dx + dy * dy) }
+		end
+		if q.seen then
+			local top = Top(q.x, q.y)
+			if top ~= q then q.by = top.layer end
+		end
+	end
+	local out = { inst = Camera.inst or 0, zoom = z, cx = cx, cy = cy, w = w, h = h, x = x, y = y,
+		col = cx + (x - w / 2) / z, row = cy + (y - h / 2) / z, -- /: never 0 (the camera's zoom is > 0)
+		gate = Gate(), popup = UI.Popup.IsOpen() or nil, under = under, pins = all, layers = counts }
+	if hovered then out.hovered = { layer = hoveredAt.layer.name, key = tostring(hovered.entry.key) } end
+	return out
+end

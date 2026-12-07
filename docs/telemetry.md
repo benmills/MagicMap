@@ -78,7 +78,11 @@ telemetry = {
 - **State** (Game assembles it; `map` and `layers` from UI's `View.diag()`): `you = { inst, col, row, facing }`, `zone`,
   `subzone`, `map = { shown, inst, cx, cy, zoom, follow, w, h }`, and
   `layers = { { name, busy, zoom, region = { c0, r0, c1, r1 } }, ... }` (the shown
-  layout's; `zoom`/`region` nil before the first).
+  layout's; `zoom`/`region` nil before the first). A `/mm pins` mark (note `pins`) adds `pins`: what it said in chat
+  (`said`, its lines), where the cursor was (`inst, col, row, zoom`), what had the mouse (`focus`) and why our pins
+  didn't hover (`gate`; nil: they did), ours and other addons' icons at the cursor (`ours`, `theirs`: a line each),
+  and of ours in view (`seen`; `borrowed`: other addons' icons there) how many had their centre under another of ours
+  (`own`), touched an addon's icon (`touch`) or had their centre under one (`under`).
 - **Motion**: one row a frame, sampled in the apply phase: `f`, `ms` (as an event's), the
   camera's centre `cx, cy` (tiles), `zoom` (px a tile) and view size `w, h` (UI's `View.camera`),
   and your position `px, py` (tiles; nil where the game hides it). Following, `cx, cy` = `px, py`.

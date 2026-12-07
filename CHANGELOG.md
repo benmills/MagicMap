@@ -4,6 +4,9 @@ Each release's notes, newest first. The zips are on [GitHub](https://github.com/
 
 ## Unreleased
 
+- **`/mm pins` says why a pin won't hover or click.** With the cursor on the spot, it lists MagicMap's pins and
+  other addons' icons there (Questie's by kind and quest), which of them has the mouse, and how many of the map's
+  pins in view sit under another pin or under an addon's icon. It's saved with a mark, for a bug report.
 - **Zooming works in dungeons and raids.** In an instance, where Blizzard's own minimap stands in for the map, the
   wheel and the zoom buttons now step through its six zooms in order, on the big map too. Before, the wheel could
   skip about, never reached the two closest zooms, and did nothing on the big map. Going in no longer changes the

@@ -129,6 +129,9 @@ function view.diag()
 	return { map = Window.State(), layers = Engine.State() }
 end
 
+-- For /mm pins (game/AddonPins.lua): ours at the cursor and in view. Game adds other addons' icons; never acts on it.
+function view.pins() return UI.Pins.Report() end
+
 function UI.View() return view end
 
 -- Focus.off's layers changed: any of TARGETED on or off unlike `off` says.

@@ -112,15 +112,21 @@ local function Alloc(p)
 	return out
 end
 
-local function Mark(kind, note, stamp, shot)
+local function Mark(kind, note, stamp, shot, more)
 	Perf()
-	local marks = db.marks
+	local marks, state = db.marks, State()
+	for k, v in pairs(more or NONE) do state[k] = v end
 	marks[#marks + 1] = {
 		kind = kind, note = note, t = time(), stamp = stamp, session = session.id, version = version,
-		frame = Runtime.frames, state = State(), trace = Runtime.TraceCopy(), motion = Motion(), shot = shot,
+		frame = Runtime.frames, state = state, trace = Runtime.TraceCopy(), motion = Motion(), shot = shot,
 		alloc = Alloc(session.perf),
 	}
 	if #marks > MARKS then table.remove(marks, 1) end
+end
+-- A mark with a report of another part's in its state (/mm pins: state.pins, game/AddonPins.lua).
+function Game.Mark(note, more)
+	Runtime.Trace("mark", note)
+	Mark("mark", note, nil, nil, more)
 end
 
 local function Record(name, msg, stack)

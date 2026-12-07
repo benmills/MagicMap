@@ -75,6 +75,9 @@ restart it, not `/reload`), then:
 - with the map shown, Blizzard's Minimap draws its blips over the map (the overlay: `/mm overlay` says
   where it sits and why it hides); `/mm minimap blizzard` gives it back, `/mm layer <name>`
   toggles a layer (flow: docs/structure.md "One flow end to end")
+- `/mm pins`, with the cursor on a pin that won't hover or click, or on two that overlap: what has the mouse, our
+  pins and other addons' icons at the cursor, and how many of ours in view lie under another pin or an addon's icon;
+  saved as a mark too (`tools/telemetry.py --marks` after a `/reload`)
 - `/mm perf load`: Atlas's load cost (ms, KB) and time per step / event / timer / job
 - `/mm errors`: errors caught so far (each is also printed once when it happens)
 

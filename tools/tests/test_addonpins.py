@@ -158,3 +158,60 @@ def test_minimap_pins():
     assert not ns.Game.minimap.engaged and same(q.Minimap, mm) and same(sim.hbdPins.Minimap, mm)
     assert same(herb.GetParent(herb), mm) and herb.IsVisible(herb) and not host.IsShown(host)
     assert not errors(sim, ns), "\n\n".join(errors(sim, ns))
+
+
+def test_pins_report():
+    """/mm pins, for a pin that can't be hovered: with a Questie icon on one of our quest pins and the cursor there, it
+    names the icon as what has the mouse, lists ours and theirs at the cursor, counts ours in view that touch or lie
+    under an addon's icon, and keeps it all in a mark; zoomed out, ours whose centre another of ours has."""
+    L, sim, ns = boot()
+    sim.Slash("/mm toggle")
+    ns.UI.Window.frame.SetSize(ns.UI.Window.frame, 300, 300)
+    sim.Run(6)
+    G, view, cam = L.globals(), ns.UI.Window.view, ns.UI.Camera.cam
+    ns.UI.Feel.Set("motion.idle", False)  # (the zooms set here stay)
+    ns.UI.Motion.SetZoom(96)
+    q = sim.LoadQuestie()
+    sim.FireEvent("ADDON_LOADED", "Questie")
+
+    def icon(data, col, row):
+        i = sim.QuestieIcon(L.table_from(data))
+        north, west = ns.Atlas.TileToWorld(col, row)
+        q.AddWorldMapIconWorld(q, G.Questie, i, 0, west, north, 3)
+        return i
+
+    def said(line):
+        n = len(sim.prints)
+        sim.Slash(line)
+        sim.Step()
+        return [sim.prints[i] for i in range(n + 1, len(sim.prints) + 1)]
+
+    quests = {e.key: e.pos for e in ns.Model.Known("quests")[0].values()}
+    a, b = quests["quest:60"], quests["quest:62"]
+    G.OverOurs = icon({"Type": "monster", "Id": 60, "Name": "Kobold Worker"}, a.col, a.row)  # on our pin's centre
+    icon({"Type": "event", "Id": 62}, b.col + 14 / cam.zoom, b.row)  # beside our turn-in: touching it
+    sim.Run(0.5)
+    w, h = ns.UI.Window.Size()
+    sim.MoveCursorTo(view, 0.5 + (a.col - cam.cx) * cam.zoom / w, 0.5 - (a.row - cam.cy) * cam.zoom / h)
+    L.execute("function GetMouseFoci() return { OverOurs } end")  # (the client's answer: the icon over our pin)
+    got = said("/mm pins")
+    assert got[1] == '  has the mouse: Questie monster 60 "Kobold Worker" (another addon\'s icon)'
+    assert '  ours here: quests "Kobold Candles" 24 px, 0 px off' in got
+    assert any(g.startswith('  other addons\' here: Questie monster 60 "Kobold Worker" 16 px, level ')
+               and g.endswith(", takes the mouse") for g in got), got
+    assert any(g.startswith("  in view: 4 of ours (quests 2, ") and g.endswith("2 of other addons' (Questie 2)") for g in got), got
+    assert ("  of ours in view: 0 under another of ours at its centre; 2 touch an addon's icon, "
+            "1 under one at its centre (Questie 1)") in got
+    assert '  under an addon\'s: quests "Kobold Candles"' in got
+    mark = list(ns.Game.db.telemetry.marks.values())[-1]
+    assert mark.note == "pins" and mark.state.pins.under == 1 and mark.state.pins.touch == 2
+    assert list(mark.state.pins.said.values())[1:] == got[1:-1]  # (what it said, but the mark's own line)
+
+    L.execute("GetMouseFoci = nil")
+    ns.UI.Motion.SetFollow(False)
+    ns.UI.Motion.SetZoom(16)  # a continent's: our pins crowd, no addon's on the map
+    sim.Run(1)
+    got = said("/mm pins")
+    assert any("under another of ours at its centre (offers under quests 1" in g for g in got), got
+    assert any(g.startswith("  other addons' here: none on the map") for g in got), got
+    assert not errors(sim, ns), errors(sim, ns)
