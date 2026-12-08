@@ -1,7 +1,8 @@
 """Read what MagicMap left on disk: play, /reload, run this (docs/telemetry.md).
 
-  .venv/bin/python tools/telemetry.py                  # sessions, perf, kept, errors, marks, shots, validation, logs
-  .venv/bin/python tools/telemetry.py --errors --full  # one section (--perf --kept --errors --marks --shots --validation --logs)
+  .venv/bin/python tools/telemetry.py                  # sessions, watch, perf, kept, errors, marks, shots, validation, logs
+  .venv/bin/python tools/telemetry.py --errors --full  # one section (--watch --perf --kept --errors --marks --shots --validation --logs)
+  .venv/bin/python tools/telemetry.py --watch --trace  # what went wrong without an error, the rates, the whole journal
   .venv/bin/python tools/telemetry.py --trace          # every event of each ring, each mark's motion ring frame by frame
   .venv/bin/python tools/telemetry.py --since 30       # last 30 minutes (or an ISO time)
   .venv/bin/python tools/telemetry.py --json           # everything, machine-readable
@@ -33,7 +34,7 @@ NOW = time.time()
 DAY = 86400
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REFS = os.path.join(ROOT, "docs", "evidence", "shots")
-SECTIONS = ("perf", "kept", "errors", "marks", "shots", "validation", "logs")
+SECTIONS = ("watch", "perf", "kept", "errors", "marks", "shots", "validation", "logs")
 MARKS = 64  # marks kept (game/Telemetry.lua MARKS): at that, older ones were dropped
 KEPT = ("taint", "art", "sensor")  # game/Telemetry.lua KEEP: each one a bug, kept past the ring (sensor: the blip sensor's, sessions till 2.2.1)
 BENCH = "bench: regions"  # game/Bench.lua's job: a timed call can't be split, so its overruns and gaps aren't bugs
@@ -257,6 +258,86 @@ def detail(d) -> str:
 
 def event(e) -> str:
     return f"f{e.get('f', '?')} +{num(e.get('ms', '?'))}ms {e.get('k', '?')} {detail(e.get('d'))}".rstrip()
+
+
+# What a session noticed without being asked (game/Watch.lua, docs/telemetry.md "Without asking") -------------
+
+WHATS = ("ours", "theirs", "both")
+YOURS = ("wheel", "button", "reset", "zone", "map")  # ui/Motion.lua's Named: zooms you asked for
+WINDOW = ("big", "small", "resize", "place", "load", "follow", "script")  # the window's, and a script's
+
+
+def odd_summary(s) -> str:
+    """A session's odds in a few words, for its line: "odd: 3 hover, 1 zoom"."""
+    c = s.get("counts") or {}
+    kinds = sorted((k[4:], n) for k, n in c.items() if isinstance(k, str) and k.startswith("odd "))
+    return "odd: " + ", ".join(f"{n} {k}" for k, n in kinds) if kinds else ""
+
+
+def spent(secs) -> str:
+    return f"{secs / 60:.0f}m" if secs >= 90 else f"{secs:.0f}s"
+
+
+def rates(c) -> list[str]:
+    """The counts as rates: hovers and clicks that came to nothing, zooms by who sent them, where the time went."""
+    n = lambda k: c.get(k) or 0  # noqa: E731
+    out = []
+    rests = sum(n(f"rest {w}") for w in WHATS)
+    if rests or any(k.startswith("rest") for k in c):
+        none = sum(n(f"rest {w}: no tooltip") for w in WHATS)
+        by = ", ".join(f"{w} {n(f'rest {w}: no tooltip')} of {n(f'rest {w}')}" for w in WHATS if n(f"rest {w}"))
+        both = ", ".join(f"{k.split(': ')[1]} {v}" for k, v in sorted(c.items()) if k.startswith("rest both: ") and k != "rest both: no tooltip")
+        out.append(f"hover: the cursor rested on a pin or icon {rests} times; no tooltip on {none}"
+                   + (f" ({100 * none / rests:.0f}%): {by}" if rests else "")
+                   + (f"; with both there the tooltip was {both}" if both else ""))
+        skipped = ", ".join(f"{v} {k[6:]}" for k, v in sorted(c.items())
+                            if k.startswith("rest: "))
+        if skipped:
+            out.append(f"       not judged: {skipped}")
+    clicks = sum(n(f"click {w}") for w in WHATS)
+    if clicks or any(k.startswith("click") for k in c):
+        dead = sum(n(f"click {w}: nothing") for w in WHATS)
+        by = ", ".join(f"{w} {n(f'click {w}: nothing')} of {n(f'click {w}')}" for w in WHATS if n(f"click {w}"))
+        mods = sum(n(f"click {w}: modified") for w in WHATS)
+        out.append(f"click: {clicks} on a pin or icon; nothing came of {dead}" + (f": {by}" if clicks else "")
+                   + (f"; {mods} with a modifier (not judged)" if mods else "")
+                   + (f"; {n('click: on something else')} on something over the map" if n("click: on something else") else ""))
+    zooms = {k[5:]: v for k, v in c.items() if k.startswith("zoom ")}
+    if zooms:
+        part = lambda names: ", ".join(f"{k} {zooms[k]}" for k in names if k in zooms)  # noqa: E731
+        own = sorted(k for k in zooms if k not in YOURS and k not in WINDOW and k not in ("other", "unnamed"))
+        out.append("zooms: yours: " + (part(YOURS) or "none") + "; the map's own: " + (part(own) or "none")
+                   + "; the window's: " + (part(WINDOW) or "none")
+                   + (f"; ! other {zooms['other']} (a caller that didn't say why: ui/Motion.lua Named)" if "other" in zooms else "")
+                   + (f"; ! unnamed {zooms['unnamed']} (the zoom moved and nothing said so)" if "unnamed" in zooms else ""))
+    secs = {k[5:]: v for k, v in c.items() if k.startswith("secs ")}
+    if secs:
+        steps = ", ".join(f"{k} {spent(v)}" for k, v in sorted(secs.items()) if k.startswith("zoom "))
+        small = f"small {spent(secs.get('small', 0))}" + (f" ({steps}; blips shown {spent(secs.get('blips shown', 0))})" if steps else "")
+        out.append("time: " + ", ".join([small] + [f"{k} {spent(secs[k])}" for k in ("big", "instance", "hidden") if k in secs]))
+    return out
+
+
+def watch(s, full: bool, last: int) -> list[str]:
+    """A session's odds (each signature's first moment), its rates and its journal's last entries (full: all)."""
+    if "counts" not in s:
+        return ["not recorded (a build before game/Watch.lua)"]
+    out = []
+    odd = s.get("odd") or []
+    c = s.get("counts") or {}
+    total = sum(v for k, v in c.items() if k.startswith("odd "))
+    out.append(f"odd: {len(odd)} kinds of moment, {total} times" if total else "odd: none")
+    for o in odd:
+        again = f", last +{num(o.get('last'))}s" if o.get("last") else ""
+        out.append(f"  x{o.get('n')} {o.get('k')}  {o.get('sig')}  (first +{num(o.get('t'))}s{again}, f{o.get('f')})")
+        if o.get("d"):
+            out.append(f"       {detail(o.get('d'))}")
+    out += rates(c)
+    j = s.get("journal") or []
+    shown = j if full else j[-last:]
+    out.append(f"journal ({len(shown)} of {s.get('journaled', len(j))} entries" + ("" if full else "; --trace: all kept") + "):")
+    out += [f"  +{num(e.get('t'))}s {e.get('k')} {detail(e.get('d'))}".rstrip() for e in shown]
+    return out
 
 
 def state(s) -> list[str]:
@@ -679,8 +760,15 @@ def show(out, sections, args, shot_files):
             say(f"  #{s.get('id')} {s.get('version')} build {s.get('build')}  {when(s.get('started'))}  {boot(s.get('boot'))}"
                 f"  {s.get('frames', 0)} frames  {', '.join(s.get('zones') or []) or '-'}")
             say(f"    {perf(s.get('perf'))}")
+            if odd_summary(s):
+                say(f"    {odd_summary(s)}")
         if not out["sessions"]:
             say("  none")
+    if "watch" in sections:
+        s = (out["sessions"] or [None])[0]
+        say("== watch" + (f" (session #{s.get('id')}: what went wrong without an error, and what you did)" if s else ""))
+        for line in watch(s, full, min(args.trace or 40, 40)) if s else ["none"]:
+            say(f"  {line}")
     if "perf" in sections:
         s = newest(out["sessions"])
         say("== perf")

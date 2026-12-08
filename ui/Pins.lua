@@ -539,9 +539,11 @@ end
 -- A click on the map (button: "LeftButton" or "RightButton", the same either way): the pin under the cursor's
 -- popup, its tooltip grown into it with its actions (ui/Popup.lua, ui/Track.lua's Actions; a grid pin's: the entry
 -- it stands for). True when a pin took it.
+local taps = 0 -- clicks a pin or a pill took (Pins.Report: game/Watch.lua tells a click that did nothing)
 function Pins.Tap(button)
-	if UI.Cluster.Tap(button) then return true end
+	if UI.Cluster.Tap(button) then taps = taps + 1; return true end
 	if not hovered then return false end
+	taps = taps + 1
 	local e, o, pin = hovered.entry, hoveredAt.opts, hovered
 	UI.Popup.Open(function(tip) Tooltip(o, tip, e, pin) end, Track.Actions(rawget(e, "real") or e))
 	waiting = true -- (its tooltip again once the popup closes)
@@ -560,11 +562,15 @@ local function Gate()
 	if not (inside or mm and mm.mouse) then return "the map doesn't have the mouse (the cursor is off it, or something over it took it)" end
 end
 
--- View.pins (types/view.lua), built only when /mm pins asks: the cursor on the map, why our pins don't hover (gate),
--- the one hovered, every one of ours whose box holds the cursor (`under`, the topmost layer first: the hover takes
--- the first layer's nearest), and every one of ours shown (`pins`: where, its size, in view or not, and `by`: the
--- layer of ours that has its centre instead of it, so it can't be hovered there). nil while the map is hidden.
-function Pins.Report()
+-- View.pins (types/view.lua), built only when asked (/mm pins; game/Watch.lua, as the cursor comes to rest or
+-- clicks): the cursor on the map, why our pins don't hover (gate), whether the map has the mouse (`mouse`: the view,
+-- or Blizzard's blips' overlay over it), the one hovered and whether its tooltip shows (`tip`), the clicks pins took
+-- so far (`taps`), every one of ours whose box holds the cursor (`under`, the topmost
+-- layer first: the hover takes the first layer's nearest), and every one of ours shown (`pins`: where, its size, in
+-- view or not, and `by`: the layer of ours that has its centre instead of it, so it can't be hovered there). light:
+-- without `pins`, `by` and `layers` (those walk every pin against every other: /mm pins' alone). nil while the map
+-- is hidden.
+function Pins.Report(light)
 	if not Window.frame:IsShown() then return nil end
 	local cam, w, h = Camera.cam, Window.Size()
 	local z, cx, cy = cam.zoom, cam.cx, cam.cy
@@ -582,8 +588,11 @@ function Pins.Report()
 				local px, py = (o.acol - cx) * z + w / 2, (o.arow - cy) * z + h / 2
 				local seen = px >= 0 and px <= w and py >= 0 and py <= h
 				if seen then n = n + 1 end
-				all[#all + 1] = { layer = l.name, key = tostring(e.key), name = e.name and tostring(e.name) or nil,
-					col = o.acol, row = o.arow, size = o.psize, x = px, y = py, seen = seen }
+				local r = o.psize / 2
+				if not light or px - x >= -r and px - x <= r and py - y >= -r and py - y <= r then -- (light: those at the cursor)
+					all[#all + 1] = { layer = l.name, key = tostring(e.key), name = e.name and tostring(e.name) or nil,
+						col = o.acol, row = o.arow, size = o.psize, x = px, y = py, seen = seen }
+				end
 			end
 		end
 		if p then counts[#counts + 1] = { name = l.name, level = l.level, pins = n } end
@@ -608,14 +617,19 @@ function Pins.Report()
 		if dx >= -r and dx <= r and dy >= -r and dy <= r then
 			under[#under + 1] = { layer = q.layer, key = q.key, name = q.name, size = q.size, off = math.sqrt(dx * dx + dy * dy) }
 		end
-		if q.seen then
+		if q.seen and not light then
 			local top = Top(q.x, q.y)
 			if top ~= q then q.by = top.layer end
 		end
 	end
 	local out = { inst = Camera.inst or 0, zoom = z, cx = cx, cy = cy, w = w, h = h, x = x, y = y,
 		col = cx + (x - w / 2) / z, row = cy + (y - h / 2) / z, -- /: never 0 (the camera's zoom is > 0)
-		gate = Gate(), popup = UI.Popup.IsOpen() or nil, under = under, pins = all, layers = counts }
-	if hovered then out.hovered = { layer = hoveredAt.layer.name, key = tostring(hovered.entry.key) } end
+		gate = Gate(), mouse = inside or Model.minimap ~= nil and Model.minimap.mouse == true, popup = UI.Popup.IsOpen() or nil,
+		under = under, taps = taps }
+	if not light then out.pins, out.layers = all, counts end
+	if hovered then
+		out.hovered = { layer = hoveredAt.layer.name, key = tostring(hovered.entry.key) }
+		out.tip = GameTooltip:IsOwned(hovered) and GameTooltip:IsShown() or nil
+	end
 	return out
 end

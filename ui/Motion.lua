@@ -9,6 +9,7 @@
 -- your own pan or zoom holds that, back as the idle return is. Settings: General > Movement (ui/Feel.lua).
 -- Window routes the view's input here and calls Chase each frame; what this marks on Camera (moving,
 -- zoomedAt, vx, vy) is what Camera.Settled and Camera.Velocity read; Rect is Focus's (ui/View.lua).
+-- Every zoom the camera is sent to says why (Named: a `zoom` trace), so one nobody asked for can be told from yours.
 -- tools/tests/test_feel.py holds it frame by frame to tools/tests/spike_camera.lua.
 
 local _, ns = ...
@@ -58,6 +59,7 @@ local framed, framing, held, fz, back = false, false, false, nil, nil
 
 local step -- (the overlay's steps, below: the one the camera is on)
 local function Clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
+local function R2(v) return math.floor(v * 100 + 0.5) / 100 end -- for traces
 
 local function Animating() return goal ~= nil or flight ~= nil or fz ~= nil and Camera.cam.zoom ~= fz end -- (fz: settled once there)
 
@@ -66,6 +68,28 @@ local function Set(cx, cy, zoom)
 	local cam = Camera.cam
 	if zoom ~= cam.zoom then Camera.zoomedAt = GetTime() end
 	cam.cx, cam.cy, cam.zoom = cx, cy, zoom
+end
+
+-- Why the camera is sent to a zoom, traced as it's sent (`zoom`: { why, from, to }; docs/telemetry.md), for the
+-- session's journal and game/Watch.lua's detectors (a zoom that comes back, one you undo, one with no name). why:
+-- yours: "wheel", "button" (+ and -), "reset" (the arrow, the Default zoom slider), "zone" (one clicked or searched),
+-- "map" (one picked); the window's: "big", "small", "resize", "place", "load"; the map's own: "idle" (the return),
+-- "steps" (Blizzard's zooms moved under it), "whole" and "back" (a map that withholds where you are, and out of it),
+-- "path" and "path end" (Path to's framing), "interior" (a small building); "other": a caller that didn't say (a
+-- script's), "follow" (the glide back to you, at the zoom it has). Not one that's where it's headed already, and one
+-- a HUSH s after the last of the same why is the same move (a wheel's ticks, a resize's frames).
+local HUSH = 0.5
+local namedAt = {} -- why -> when it last sent the camera somewhere
+local function Named(why, to)
+	why = why or "other"
+	local cam, now = Camera.cam, GetTime()
+	to = Clamp(to, MIN_ZOOM, MAX_ZOOM)
+	local headed = goal or flight and flight.tz or cam.zoom
+	if math.abs(math.log(to / headed)) < ZOOM_STOP then return end -- /: never 0 (zooms > 0)
+	local again = now - (namedAt[why] or -HUSH) < HUSH
+	namedAt[why] = now
+	if again then return end
+	Runtime.Trace("zoom", { why = why, from = R2(cam.zoom), to = R2(to) })
 end
 
 ---------------------------------------------------------------------------
@@ -119,18 +143,18 @@ local function Steps()
 	if not s then step = nil; return nil end
 	return s
 end
-local function Stepped(ticks)
+local function Stepped(ticks, why)
 	local s = Steps()
 	if not s then return false end
 	local z = goal or Camera.cam.zoom
 	local lo, hi = s[1], s[#s]
 	local dir = ticks > 0 and 1 or -1
 	if z < lo * (1 - STEP_TOL) then -- out past them: in, the glide to the widest (else the wheel's)
-		if dir > 0 and z * wheelStep ^ ticks >= lo then Aim(lo); step = 1; return true end
+		if dir > 0 and z * wheelStep ^ ticks >= lo then Named(why, lo); Aim(lo); step = 1; return true end
 		return false
 	end
 	if z > hi * (1 + STEP_TOL) then -- in past them: out, the glide to the closest
-		if dir < 0 and z * wheelStep ^ ticks <= hi then Aim(hi); step = #s; return true end
+		if dir < 0 and z * wheelStep ^ ticks <= hi then Named(why, hi); Aim(hi); step = #s; return true end
 		return false
 	end
 	local i = 1 -- the step it's on, or the nearest
@@ -139,6 +163,7 @@ local function Stepped(ticks)
 	local n = on and i + dir or (s[i] > z) == (dir > 0) and i or i + dir
 	if n < 1 or n > #s then return false end -- (past the end: the wheel's own)
 	if s[n] > MAX_ZOOM or s[n] < MIN_ZOOM then return false end
+	Named(why, s[n])
 	touched, goal, flight, step = GetTime(), nil, nil, n
 	Set(Camera.cam.cx, Camera.cam.cy, s[n]) -- at once (Chase keeps you in the middle)
 	return true
@@ -163,11 +188,12 @@ function Motion.Reset(auto)
 	Motion.pinned = false
 	if Instance() then inside = nil; return end -- (Blizzard's Minimap's zoom: the camera is as it was)
 	if not auto then Motion.zooms = Motion.zooms + 1 end
+	local why = auto and "idle" or "reset"
 	if you.col then
 		Camera.inst = you.inst
-		Motion.FlyTo(you.col, you.row, zoom, FLY_TIME, function() Motion.SetFollow(true) end)
+		Motion.FlyTo(you.col, you.row, zoom, FLY_TIME, function() Motion.SetFollow(true) end, why)
 	else
-		Motion.ZoomTo(zoom)
+		Motion.ZoomTo(zoom, why)
 		Motion.SetFollow(true)
 	end
 end
@@ -181,14 +207,18 @@ function Motion.ZoomStep(ticks, atCursor)
 		return
 	end
 	Motion.zooms = Motion.zooms + 1
-	if Stepped(ticks) then Camera.Trace("wheel"); return end
+	local why = atCursor and "wheel" or "button"
+	if Stepped(ticks, why) then Camera.Trace("wheel"); return end
 	step = nil
-	Aim((goal or Camera.cam.zoom) * wheelStep ^ ticks, atCursor)
+	local to = (goal or Camera.cam.zoom) * wheelStep ^ ticks
+	Named(why, to)
+	Aim(to, atCursor)
 	if not atCursor then Camera.Trace("wheel") end -- (the wheel's: Motion's step, a frame's events in one)
 end
 
--- Glide to a zoom (the reset, indoor auto-zoom): the buttons' chase, to `zoom` about the view's centre.
-function Motion.ZoomTo(zoom)
+-- Glide to a zoom (the reset, indoor auto-zoom): the buttons' chase, to `zoom` about the view's centre. why: Named's.
+function Motion.ZoomTo(zoom, why)
+	Named(why, zoom)
 	Aim(zoom)
 	Camera.Trace("wheel")
 end
@@ -201,9 +231,10 @@ function Motion.Wheel(delta)
 	Motion.ZoomStep(delta > 0 and 1 or -1, true)
 end
 
--- Fly to (cx, cy) at zoom over duration s (default FLY_TIME); onDone() when there.
-function Motion.FlyTo(cx, cy, zoom, duration, onDone)
+-- Fly to (cx, cy) at zoom over duration s (default FLY_TIME); onDone() when there. why: Named's.
+function Motion.FlyTo(cx, cy, zoom, duration, onDone, why)
 	local cam = Camera.cam
+	Named(why, zoom)
 	touched, goal, Camera.moving, step = GetTime(), nil, true, nil -- (a flight's a touch: the idle return waits from it)
 	flight = { t = 0, dur = duration or FLY_TIME, fx = cam.cx, fy = cam.cy, fz = cam.zoom,
 		tx = cx, ty = cy, tz = Clamp(zoom, MIN_ZOOM, MAX_ZOOM), onDone = onDone }
@@ -216,7 +247,7 @@ function Motion.SetFollow(on, glide)
 	if on then held = false end
 	if on and glide and you.col then
 		Camera.inst = you.inst
-		Motion.FlyTo(you.col, you.row, Camera.cam.zoom, FLY_TIME, function() Motion.SetFollow(true) end)
+		Motion.FlyTo(you.col, you.row, Camera.cam.zoom, FLY_TIME, function() Motion.SetFollow(true) end, "follow")
 		return
 	end
 	if Camera.follow ~= on then
@@ -231,11 +262,11 @@ function Motion.FlyToRect(c0, r0, c1, r1, name)
 	Camera.zone, Camera.zoneInst = name, Camera.inst
 	local w, h = Window.Size()
 	local cx, cy, zoom = Maths.Fit(c0, r0, c1, r1, w, h, FIT, MIN_ZOOM, MAX_ZOOM)
-	Motion.FlyTo(cx, cy, zoom)
+	Motion.FlyTo(cx, cy, zoom, nil, nil, "zone")
 end
 
--- A whole map at once, ending any chase or flight: its continent's rect, else its tiles'.
-function Motion.FitMap(inst)
+-- A whole map at once, ending any chase or flight: its continent's rect, else its tiles'. why: Named's.
+function Motion.FitMap(inst, why)
 	touched, goal, flight, step = GetTime(), nil, nil, nil
 	Camera.inst = inst
 	local cont = Atlas.Continent(inst)
@@ -244,16 +275,19 @@ function Motion.FitMap(inst)
 	if r then c0, r0, c1, r1 = r.col0, r.row0, r.col1, r.row1 else c0, r0, c1, r1 = Atlas.TileBounds(inst) end
 	if c0 then
 		local w, h = Window.Size()
-		Set(Maths.Fit(c0, r0, c1, r1, w, h, WHOLE, MIN_ZOOM, MAX_ZOOM))
+		local cx, cy, zoom = Maths.Fit(c0, r0, c1, r1, w, h, WHOLE, MIN_ZOOM, MAX_ZOOM)
+		Named(why, zoom)
+		Set(cx, cy, zoom)
 	else
 		Set(32, 32, Camera.cam.zoom)
 	end
 end
 
--- Straight to a zoom, about the view's centre, ending any chase or flight.
-function Motion.SetZoom(zoom)
+-- Straight to a zoom, about the view's centre, ending any chase or flight. why: Named's.
+function Motion.SetZoom(zoom, why)
 	local cam = Camera.cam
 	goal, flight, step = nil, nil, nil
+	Named(why, zoom)
 	Set(cam.cx, cam.cy, Clamp(zoom, MIN_ZOOM, MAX_ZOOM))
 end
 
@@ -279,6 +313,7 @@ function Motion.Chase(you)
 	local cam = Camera.cam
 	if you.col then
 		if whole then
+			Named("back", before)
 			Set(cam.cx, cam.cy, before)
 			whole, before = nil, nil
 		end
@@ -287,7 +322,7 @@ function Motion.Chase(you)
 		local mm = ns.Model.minimap
 		if mm and mm.engaged then return end
 		whole, before = you.inst, before or cam.zoom
-		Motion.FitMap(you.inst)
+		Motion.FitMap(you.inst, "whole")
 	end
 end
 
@@ -423,7 +458,7 @@ local function StepFrame(elapsed)
 	if framer and not big then c0, r0, c1, r1 = framer() end
 	framed = c0 ~= nil
 	if not framed then
-		if was and back and not held and Camera.follow and not Motion.pinned then Motion.ZoomTo(back) end
+		if was and back and not held and Camera.follow and not Motion.pinned then Motion.ZoomTo(back, "path end") end
 		if not big then back = nil end
 		held, fz = false, nil
 		return
@@ -452,7 +487,10 @@ local function StepFrame(elapsed)
 	-- Progressively, as following pans: every frame a share of the way to the zoom that frames it (fz), which moves
 	-- once it's a FRAME_STEP off (settled between: the layouts redo their work only while the
 	-- zoom moves; no flicker across a step as you walk to and fro).
-	if not fz or want >= cap and fz < cap or math.abs(math.log(want) - math.log(fz)) >= LOG_STEP then fz = want end
+	if not fz or want >= cap and fz < cap or math.abs(math.log(want) - math.log(fz)) >= LOG_STEP then
+		fz = want
+		Named("path", fz)
+	end
 	local z, lg = cam.zoom, math.log(fz)
 	if z ~= fz then
 		z = math.exp(math.log(z) + (lg - math.log(z)) * (1 - math.exp(-FRAME_ZOOM * elapsed)))
@@ -490,6 +528,7 @@ Runtime.Step("input", "map: motion", function(elapsed)
 		local s = Steps()
 		local want = s and s[step]
 		if want and want <= MAX_ZOOM and want >= MIN_ZOOM and math.abs(want - Camera.cam.zoom) > 1e-6 then
+			Named("steps", want)
 			Set(Camera.cam.cx, Camera.cam.cy, want)
 		end
 	end

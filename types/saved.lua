@@ -94,7 +94,7 @@
 
 ---@class MM.SavedTelemetry: MM.SavedPart
 ---@field _v 1
----@field sessions table[]               newest last, 10 kept
+---@field sessions table[]               newest last, 10 kept (each its journal, counts and odds: capped, docs/telemetry.md)
 ---@field errors table<string, table>    by key, 50 kept
 ---@field marks table[]                  newest last, 64 kept (a cap: ADR 0004's consequences)
 

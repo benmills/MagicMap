@@ -21,7 +21,9 @@ function Game.Slash(name, help, fn)
 	commands[name] = { help = help, fn = Runtime.Wrap("/mm " .. name, fn) }
 end
 
+local SAID = 60 -- chars of a command kept in the session's journal (docs/telemetry.md)
 function Game.Run(msg)
+	Runtime.Trace("command", strtrim(msg):sub(1, SAID))
 	local name, args = strtrim(msg):match("^(%S*)%s*(.-)$")
 	local sub, rest = args:match("^(%S+)%s*(.-)$")
 	local c = sub and commands[(name .. " " .. sub):lower()]

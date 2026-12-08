@@ -119,7 +119,7 @@ local function Place()
 	local w, h = math.min(HOME_W, sw), math.min(HOME_H, sh)
 	SetRect(math.max(0, sw - HOME_RIGHT - w), math.max(h, sh - HOME_TOP), w, h)
 	BigMap.SaveLayout()
-	Motion.SetZoom(w / SPAN_TILES)
+	Motion.SetZoom(w / SPAN_TILES, "place")
 end
 
 ---------------------------------------------------------------------------
@@ -130,6 +130,7 @@ local function Grow()
 	if BigMap.big then return end
 	if not UI.saved.window then Place() end -- (so the small rect to return to is the minimap's spot)
 	BigMap.big = true
+	Runtime.Trace("big", "open")
 	if not small then -- still shrinking back from the last time: the rect to return to stands
 		small = { left = frame:GetLeft(), top = frame:GetTop(), w = frame:GetWidth(), h = frame:GetHeight(),
 			zoom = (Motion.Goal()) } -- where a chase or flight was headed
@@ -152,7 +153,7 @@ local function Grow()
 		zoom = math.max(zoom, math.min(vw / (r.col1 - r.col0), vh / (r.row1 - r.row0)) * FIT) -- /: never 0 (map rects have area: gen_world.py)
 	end
 	local you = Here()
-	if you then Motion.FlyTo(you.col, you.row, zoom, GROW_FLY, Follow) end
+	if you then Motion.FlyTo(you.col, you.row, zoom, GROW_FLY, Follow, "big") end
 	BigMap.zoom = (Motion.Goal()) -- (the big map's default, UI.DefaultZoom: where it opens, in Motion's range)
 end
 
@@ -160,6 +161,7 @@ end
 local function Shrink()
 	if not BigMap.big then return end
 	BigMap.big = false
+	Runtime.Trace("big", "closed")
 	local target = small
 	TweenTo(target, COLLAPSE_TIME, function()
 		small = nil
@@ -168,9 +170,9 @@ local function Shrink()
 	end, 0, restoreAlpha)
 	local you = Here()
 	if you then
-		Motion.FlyTo(you.col, you.row, target.zoom, COLLAPSE_TIME, Follow)
+		Motion.FlyTo(you.col, you.row, target.zoom, COLLAPSE_TIME, Follow, "small")
 	else
-		Motion.SetZoom(target.zoom)
+		Motion.SetZoom(target.zoom, "small")
 		Follow()
 	end
 end
@@ -197,7 +199,7 @@ frame:HookScript("OnHide", Runtime.Wrap("map: hidden small", function()
 	BigMap.homeAlpha = restoreAlpha
 	SetRect(s.left, s.top, s.w, s.h)
 	BigMap.SaveLayout()
-	Motion.SetZoom(s.zoom)
+	Motion.SetZoom(s.zoom, "small")
 	frame:SetFrameStrata(BigMap.homeStrata)
 end))
 
@@ -212,7 +214,7 @@ local lastSide
 frame:HookScript("OnSizeChanged", Runtime.Wrap("map: resize keeps yards", function(_, w, h)
 	local side = math.min(w, h)
 	if loaded and not BigMap.big and not tween and lastSide and lastSide > 0 then
-		Motion.SetZoom(Camera.cam.zoom * side / lastSide) -- /: never 0 (checked beside it)
+		Motion.SetZoom(Camera.cam.zoom * side / lastSide, "resize") -- /: never 0 (checked beside it)
 	end
 	lastSide = side
 end))
@@ -258,7 +260,7 @@ end
 function BigMap.Load(saved)
 	local c = not saved.follow and saved.center
 	Camera.cam = { cx = c and c.col or 32, cy = c and c.row or 32, zoom = Camera.cam.zoom }
-	Motion.SetZoom(saved.zoom) -- (clamped to Motion's range)
+	Motion.SetZoom(saved.zoom, "load") -- (clamped to Motion's range)
 	Camera.follow = saved.follow
 	if not saved.follow then Camera.inst = saved.inst end
 	local r = saved.window

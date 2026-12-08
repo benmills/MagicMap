@@ -572,6 +572,37 @@ local function Focus(ui)
 	if not ui.gate then return "the map" end
 	return (f.IsForbidden and f:IsForbidden()) and "a frame addons may not read" or tostring(f:GetDebugName())
 end
+-- game/Watch.lua's: the frame that has the mouse in words (ui: View.pins'), and whether a frame is an icon hosted here.
+Game.MouseFocus = Focus
+function Game.IsHosted(frame) return hosted[frame] ~= nil end
+
+-- The hosted icons whose box holds the cursor (ui: View.pins'): each { words, kind (its addon, and for Questie's its
+-- kind: "Questie available"), px, level, takes (the mouse), tip (it has an OnEnter: a tooltip to show), mouse (the
+-- client says it has the mouse now) }. Cheap enough for each time the cursor comes to rest: only those within a
+-- pin's size of it are measured (a Questie log is thousands).
+function Game.IconsAt(ui)
+	local out, z = {}, ui.zoom
+	if not open then return out end
+	local focus = GetMouseFoci and GetMouseFoci()[1]
+	local reach = MAX_SIZE / z -- /: never 0 (the camera's zoom is > 0); tiles: an icon further isn't at the cursor
+	for icon, rec in pairs(hosted) do
+		if rec.socket == socket and rec.col and math.abs(rec.col - ui.col) <= reach and math.abs(rec.row - ui.row) <= reach
+			and icon:GetParent() == socket then
+			local hw, hh = icon:GetWidth() * icon:GetScale() / 2, icon:GetHeight() * icon:GetScale() / 2
+			local x, y = (rec.col - ui.cx) * z + ui.w / 2, (rec.row - ui.cy) * z + ui.h / 2
+			if math.abs(x - ui.x) <= hw and math.abs(y - ui.y) <= hh then
+				local d = rawget(icon, "data")
+				local kind = type(d) == "table" and rawget(d, "Type")
+				out[#out + 1] = { words = Words(icon, rec), kind = (rec.key or "?") .. (type(kind) == "string" and " " .. kind or ""),
+					px = Round(hw * 2), level = icon:GetFrameLevel(), takes = Takes(icon), tip = icon:GetScript("OnEnter") ~= nil,
+					mouse = focus == icon or focus == nil and icon.IsMouseMotionFocus ~= nil and icon:IsMouseMotionFocus() == true }
+			end
+		end
+	end
+	table.sort(out, function(a, b) return a.words < b.words end)
+	return out
+end
+
 -- A count by name as words, most first: "Questie 5, TomTom 1".
 local function Counts(by)
 	local names = {}
@@ -593,6 +624,9 @@ Game.Slash("pins", "what's at the cursor on the map: our pins, other addons' ico
 	local z = ui.zoom
 	-- The borrowed icons in view, each its box on the view (px from its top left), and those at the cursor.
 	local near, theirs, addons, total = {}, {}, {}, 0
+	for _, t in ipairs(Game.IconsAt(ui)) do
+		theirs[#theirs + 1] = ("%s %d px, level %d%s"):format(t.words, t.px, t.level, t.takes and ", takes the mouse" or ", doesn't take the mouse")
+	end
 	for icon, rec in pairs(hosted) do
 		if open and rec.socket == socket and rec.col and icon:GetParent() == socket then
 			local hw, hh = icon:GetWidth() * icon:GetScale() / 2, icon:GetHeight() * icon:GetScale() / 2
@@ -602,14 +636,9 @@ Game.Slash("pins", "what's at the cursor on the map: our pins, other addons' ico
 				total = total + 1
 				addons[rec.key or "?"] = (addons[rec.key or "?"] or 0) + 1
 				if takes then near[#near + 1] = { x = x, y = y, hw = hw, hh = hh, key = rec.key or "?" } end
-				if math.abs(x - ui.x) <= hw and math.abs(y - ui.y) <= hh then
-					theirs[#theirs + 1] = ("%s %d px, level %d%s"):format(Words(icon, rec), Round(hw * 2), icon:GetFrameLevel(),
-						takes and ", takes the mouse" or ", doesn't take the mouse")
-				end
 			end
 		end
 	end
-	table.sort(theirs)
 	-- Ours: at the cursor, and of those in view how many another of ours or a borrowed icon is over.
 	local ours, hov = {}, ui.hovered
 	for _, p in ipairs(ui.under) do

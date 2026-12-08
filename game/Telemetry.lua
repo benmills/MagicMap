@@ -10,6 +10,10 @@
 -- with each mark, with the bench (game/Bench.lua) if one ran; our memory after a full collect with it
 -- only once /mm telemetry memory on asked (a collect is a hitch: off unless asked). Every trace passes here too (Runtime.onTrace): the
 -- kinds that must stay empty are kept past the ring, layouts and swaps counted.
+-- And what nobody asked for (docs/telemetry.md "Without asking"): each session's journal (the low-rate events: zones,
+-- the map shown, commands, settings, zooms sent by the map itself), its counts (Game.Count) and its odds (Game.Odd: a
+-- detector's first hits by signature, small; game/Watch.lua's), so a behaviour gone wrong is on disk at the next
+-- logout without a command typed while it happened.
 
 local ADDON, ns = ...
 local Game, Runtime = ns.Game, ns.Runtime
@@ -19,6 +23,13 @@ local MSG, STACK = 300, 2000 -- chars kept
 local MOTION = 120 -- frames of camera and you in each mark
 local LOAD_KB_AT = 10 -- s after login: past its grace (5 s, game/Game.lua) and the world streaming in (memory on)
 local KEEP = { taint = true, art = true } -- trace kinds kept for the session (each a bug)
+-- The journal: the trace kinds a session keeps the last JOURNAL of (a few a minute at most: what you did and where,
+-- around whatever went wrong). A zoom you asked for (QUIET) isn't one: the wheel's are many, and counted.
+local JOURNAL = 200
+local NOTED = { login = true, zone = true, enter = true, map = true, minimap = true, position = true, saved = true,
+	mark = true, shot = true, error = true, taint = true, command = true, setting = true, big = true, zoom = true, odd = true }
+local QUIET = { wheel = true, button = true }
+local ODDS, ODDS_KIND = 24, 8 -- odds a session keeps the details of: in all, of one kind (the rest only counted)
 local STATS = { layout = true, swap = true } -- counted per layer (or why): n and each number's max
 local OURS = "AddOns[/\\]" .. ADDON .. "[/\\]"
 
@@ -33,6 +44,45 @@ local function R(v, n) return v and math.floor(v * n + 0.5) / n end -- /: never 
 local NONE = {}
 local boot = Runtime.boot
 local function Ms() return R(debugprofilestop() - (boot.login and boot.login.t or boot.t0), 10) end -- as Trace's
+local function Secs() return R(Ms() / 1000, 10) end -- s since login: a journal entry's and an odd's `t`
+
+-- session.counts[name]: how often, or how many seconds (game/Watch.lua's names: docs/telemetry.md "Counts"). Nothing
+-- before the saved part is loaded.
+function Game.Count(name, n)
+	if not session then return end
+	local c = session.counts
+	c[name] = (c[name] or 0) + (n or 1)
+end
+
+-- A detector's hit: counted ("odd <kind>"), and the first of each signature a session kept in session.odd as
+-- { k = kind, sig, n, t, last, f, d }: returned for the caller to give its details (`d`: a flat table, small), nil for
+-- one seen before (its n and last moved) or past what a session keeps (ODDS, ODDS_KIND of a kind).
+local odds, oddKinds = {}, {} -- this session's: by kind and signature; how many of each kind
+function Game.Odd(kind, sig)
+	if not session then return nil end
+	Game.Count("odd " .. kind)
+	local key = kind .. ": " .. sig
+	local o = odds[key]
+	if o then
+		o.n, o.last = o.n + 1, Secs()
+		return nil
+	end
+	if #session.odd >= ODDS or (oddKinds[kind] or 0) >= ODDS_KIND then return nil end
+	oddKinds[kind] = (oddKinds[kind] or 0) + 1
+	o = { k = kind, sig = sig, n = 1, t = Secs(), f = Runtime.frames }
+	odds[key] = o
+	session.odd[#session.odd + 1] = o
+	Runtime.Trace("odd", key)
+	return o
+end
+
+-- fn(d) for each trace of a kind as it's traced (game/Watch.lua: the zooms UI names), wrapped apart: one failing
+-- doesn't stop what the session keeps.
+local heard = {} -- kind -> its functions
+function Game.OnTrace(kind, fn)
+	heard[kind] = heard[kind] or {}
+	table.insert(heard[kind], Runtime.Wrap("telemetry: heard " .. kind, fn, false))
+end
 
 local function Copy(v)
 	if type(v) ~= "table" then return v end
@@ -178,6 +228,22 @@ local Keep = Runtime.Wrap("telemetry: trace", function(kind, d)
 		local kept = session.kept
 		if #kept < KEPT then kept[#kept + 1] = { f = Runtime.frames, ms = Ms(), k = kind, d = d } end
 	end
+	if NOTED[kind] and not (kind == "zoom" and QUIET[d.why]) then
+		local j = session.journal
+		local last = j[#j]
+		-- (a slider dragged sets its key at every notch: the journal keeps where it ended; a zoom the map keeps sending
+		-- for the same reason, Path to's framing as you walk, is one entry: where it began, where it is now, how many)
+		if kind == "setting" and last and last.k == kind and last.d.key == d.key then
+			last.t, last.d = Secs(), d
+		elseif kind == "zoom" and last and last.k == kind and last.d.why == d.why then
+			last.d = { why = d.why, from = last.d.from, to = d.to, n = (last.d.n or 1) + 1 }
+		else
+			if #j >= JOURNAL then table.remove(j, 1) end
+			j[#j + 1] = { t = Secs(), k = kind, d = d }
+			session.journaled = session.journaled + 1
+		end
+	end
+	for _, fn in ipairs(heard[kind] or NONE) do fn(d) end
 	if not (STATS[kind] and type(d) == "table") or (kind == "layout" and d.e ~= "end") then return end
 	local by = d.layer or d.why
 	local key = by and kind .. " " .. by or kind
@@ -198,6 +264,7 @@ Game.Load("telemetry", function(saved)
 		id = (tonumber(type(last) == "table" and last.id) or 0) + 1, version = version, build = v .. "." .. build,
 		started = time(), boot = { loadMs = boot.loaded.t - boot.t0, loadKB = boot.loaded.mem - boot.mem0 }, frames = 0,
 		zones = {}, kept = {}, stats = {}, bench = {},
+		journal = {}, journaled = 0, counts = {}, odd = {},
 	}
 	db = saved
 	db.sessions[#db.sessions + 1] = session

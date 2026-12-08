@@ -101,12 +101,14 @@ version's CHANGELOG section as its notes; the CurseForge / Wago listing is [dist
 
 ## Telemetry
 
-Play, `/reload`, then read what the addon saved (sessions, errors with stacks, marks with
+Play, `/reload`, then read what the addon saved (sessions, what each noticed without being asked: hovers with no
+tooltip, clicks nothing came of, zooms nobody asked for, with a journal of what you did; errors with stacks, marks with
 state and trace, screenshots matched to `/mm shot`, the validation log, client `Logs/` lines
 that mention the addon, and other addons' errors while ours was loaded). The contract is [telemetry.md](telemetry.md).
 
     .venv/bin/python tools/telemetry.py                  # everything, newest first
-    .venv/bin/python tools/telemetry.py --errors --full  # one section: --errors --marks --shots --validation --logs
+    .venv/bin/python tools/telemetry.py --watch          # the newest session's odds, rates and journal (--trace: all of it)
+    .venv/bin/python tools/telemetry.py --errors --full  # one section: --watch --errors --marks --shots --validation --logs
     .venv/bin/python tools/telemetry.py --since 30 --json   # last 30 minutes (or an ISO time), as JSON
 
 Options: `--wow` (or `MAGICMAP_WOW`), `--flavor` (default `_forever_`), `--sv <file>`, `--trace N`.

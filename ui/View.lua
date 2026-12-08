@@ -130,7 +130,7 @@ function view.diag()
 end
 
 -- For /mm pins (game/AddonPins.lua): ours at the cursor and in view. Game adds other addons' icons; never acts on it.
-function view.pins() return UI.Pins.Report() end
+function view.pins(light) return UI.Pins.Report(light) end
 
 function UI.View() return view end
 
@@ -188,7 +188,7 @@ end })
 -- Start at this zoom instead of the default (the simulator's: a test's saved zoom is where it starts).
 function UI.StartAt(zoom)
 	settle = nil
-	UI.Motion.SetZoom(zoom)
+	UI.Motion.SetZoom(zoom, "script")
 end
 
 local function R(v) return math.floor(v * 100 + 0.5) / 100 end
@@ -246,7 +246,7 @@ Runtime.Step("ui", "ui: view", function()
 		if UI.Motion.zooms ~= settle.zooms or BigMap.big or GetTime() - settle.at > SETTLE_MAX then
 			settle = nil
 		elseif math.abs(cam.zoom - z) > 0.01 then
-			UI.Motion.SetZoom(z)
+			UI.Motion.SetZoom(z, "load")
 			settle.still = 0
 		elseif Model.minimap and Model.minimap.steps then
 			settle.still = settle.still + 1

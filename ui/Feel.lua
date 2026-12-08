@@ -129,6 +129,8 @@ local Changed -- (the window's: a row and those that depend on it shown anew)
 
 function Feel.Set(key, v)
 	local k = assert(BY_KEY[key], "Feel.Set: no setting " .. tostring(key))
+	-- (a setting changed: in the session's journal, docs/telemetry.md)
+	if Feel.Get(key) ~= v then Runtime.Trace("setting", { key = key, v = type(v) == "number" and v or tostring(v) }) end
 	if k.set then
 		if k.get() ~= v then k.set(v) end -- (kept by its owner)
 	else

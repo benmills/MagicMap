@@ -385,7 +385,7 @@ end
 -- A whole map, fit to the window, following off.
 function Menus.ShowMap(inst)
 	UI.Motion.SetFollow(false)
-	UI.Motion.FitMap(inst)
+	UI.Motion.FitMap(inst, "map")
 	UI.Window.frame:Show()
 end
 

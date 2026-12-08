@@ -367,7 +367,7 @@ end
 
 -- Shown, a glide; hidden, straight there (Motion's chase runs while shown).
 local function To(zoom)
-	if Window.frame:IsShown() then Motion.ZoomTo(zoom) else Motion.SetZoom(zoom) end
+	if Window.frame:IsShown() then Motion.ZoomTo(zoom, "interior") else Motion.SetZoom(zoom, "interior") end
 end
 
 -- Each frame: the building you're in by Model.interior's key (the same table while unchanged: a compare).

@@ -4,6 +4,11 @@ Each release's notes, newest first. The zips are on [GitHub](https://github.com/
 
 ## Unreleased
 
+- **MagicMap notices its own misbehaviour.** A pin or another addon's icon that shows no tooltip when the cursor
+  rests on it, a click on one that nothing comes of, a zoom the map makes and takes back (or that you undo at
+  once), and Blizzard's blips staying hidden where they should show are now recorded as they happen, with a short
+  journal of what led up to them (zones, commands, settings changed). Nothing to type, and nothing leaves your
+  computer: it's saved with the addon's settings at logout, for a bug report.
 - **Questie's icons show their tooltip wherever they are on the map.** Questie fills an icon's tooltip from the icons
   on Blizzard's world map, which stays on the zone it last showed, so on MagicMap an icon in another zone (the next
   one over when zoomed out, a far one on the big map) had none. Now every Questie icon on the map has its tooltip.
